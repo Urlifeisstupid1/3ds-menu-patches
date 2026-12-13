@@ -1,84 +1,225 @@
 #!/usr/bin/env python3
-# Builds the EU Home Menu (11.17) patch for every combination of Menu Tweaks switches,
-# into ../romfs/patches/<mask>/ (bit 1 = battery %, 2 = 25% battery bars, 4 = 12-hour clock).
-# armips must be on PATH. Patch helpers come from nowrep's createips.py and its forks.
-import os, shutil, struct, subprocess, sys
+"""Builds everything the Menu Tweaks app installs, into ../romfs/ (bundled into the app):
 
-os.chdir(os.path.dirname(os.path.abspath(__file__)))  # the .s files include "src/..." relative to here
+  code/<tweak>.ips      IPS records for one code tweak (no PATCH/EOF), at a fixed address, so the
+                        app can join any selection into one code.ips
+  exheader.bin          one exheader for every selection (mcu::HWC added, .text covers all slots)
+  hud.bin               status bar layout archive, uncompressed (the app applies option patches and
+                        writes it as hud_LZ.bin)
+  hud/<option><n>.pat   byte patches for hud.bin, one per option choice: repeated
+                        [u32 offset][u32 length][bytes]; choices of different options never overlap
+  font.bcfnt            status bar font with % added
+  msbt/<lang>/d<date>z<zero>.bin
+                        status bar texts per language and option, LZ11-compressed
 
-TITLE_ID = "0004003000009802"
-TEXT_END, TEXT_PADDING_END = 0x20560C, 0x206000  # free space at the end of .text in the EU Home Menu
-PERCENT, ICON, HOUR12 = 1, 2, 4
-OUT = "../romfs/patches"
+Usage: gen_patches.py [HOME Menu romfs dir]
+The romfs dir (from your own console) is needed to (re)build the msbt files; without it they are kept.
+armips must be on PATH. Patch helpers come from nowrep's createips.py and its forks.
+"""
+import os, re, shutil, struct, subprocess, sys
+from ctrfmt import lz11_compress, lz11_decompress, darc_files, msbt_read, msbt_replace_texts
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+os.chdir(HERE)  # the .s files include "src/..." relative to here
+OUT = os.path.join(HERE, "../romfs")
+FREE_START, FREE_END = 0x20560C, 0x206000  # free space at the end of .text in the EU HOME Menu
 
 
 def branch_link(diff):
     return struct.pack("<I", 0xEB000000 | (((diff >> 2) - 2) & 0xFFFFFF))
 
 
-class Patch:
-    def __init__(self):
-        self.ips = bytearray(b"PATCH")
-        self.text_end = TEXT_END
-
-    def record(self, offset, data):
-        self.ips += struct.pack(">I", offset)[1:] + struct.pack(">H", len(data)) + data
-
-    def add_function_call(self, addr, source, substitutions={}):
-        """Assemble source into the free space and replace the instruction at addr with a BL to it."""
-        binary = os.path.splitext(os.path.basename(source))[0] + ".bin"
-        if subprocess.call(["armips", source]) != 0:
-            sys.exit(1)
-        body = bytearray(open(binary, "rb").read())
-        os.remove(binary)
-        if self.text_end + len(body) > TEXT_PADDING_END:
-            sys.exit(f"Not enough free space for {source}")
-        for i in range(0, len(body), 4):
-            word = struct.unpack_from("<I", body, i)[0]
-            if word in substitutions:
-                struct.pack_into("<I", body, i, substitutions[word])
-        self.record(addr, branch_link(self.text_end - addr))
-        self.record(self.text_end, bytes(body))
-        self.text_end += len(body)
+def ips_record(offset, data):
+    return struct.pack(">I", offset)[1:] + struct.pack(">H", len(data)) + data
 
 
-def exheader_add_service(exh, service):
-    for start in (0x250, 0x650):  # service access lists in the exheader and its access descriptor
+def assemble(source, substitutions={}):
+    binary = os.path.splitext(os.path.basename(source))[0] + ".bin"
+    if subprocess.call(["armips", source]) != 0:
+        sys.exit(1)
+    body = bytearray(open(binary, "rb").read())
+    os.remove(binary)
+    for i in range(0, len(body), 4):
+        word = struct.unpack_from("<I", body, i)[0]
+        if word in substitutions:
+            struct.pack_into("<I", body, i, substitutions[word])
+    return bytes(body)
+
+
+# --- code tweaks: (name, source, substitutions, hooks). Each gets its own slot in the free space. ---
+CODE = [
+    ("percent", "src/statusbattery.s", {0xdead0000: 0x33C14C, 0xdead0001: 0x3412D9}, [0x0EF3A8]),
+    ("icon", "src/statusbatteryicon.s", {0xdead0000: 0x33C14C, 0xdead0001: 0x3412E9}, [0x0EF584]),
+    # The formatter's %H ("%2d") and %I ("%02d") both print the 0-23 hour; send both through hour12.
+    ("hour12", "src/hour12.s", {}, [0x13B41C, 0x13B45C]),
+]
+
+
+def build_code():
+    os.makedirs(f"{OUT}/code")
+    slot = FREE_START
+    for name, src, subs, hooks in CODE:
+        body = assemble(src, subs)
+        records = b"".join(ips_record(h, branch_link(slot - h)) for h in hooks) + ips_record(slot, body)
+        open(f"{OUT}/code/{name}.ips", "wb").write(records)
+        slot += len(body)
+    assert slot <= FREE_END, "code tweaks don't fit"
+    exh = bytearray(open("extheader_E.bin", "rb").read())
+    for start in (0x250, 0x650):  # service lists in the exheader and its access descriptor
         for i in range(start, start + 0x100, 8):
             if exh[i:i+8] == bytes(8):
-                exh[i:i+8] = service.encode("ascii")
+                exh[i:i+8] = b"mcu::HWC"  # battery level comes from the MCU
                 break
+    struct.pack_into("<I", exh, 0x18, slot)  # .text size covers every slot
+    open(f"{OUT}/exheader.bin", "wb").write(exh)
 
 
-shutil.rmtree(OUT, ignore_errors=True)
-for mask in range(1, 8):
-    p = Patch()
-    # Order matters: the icon code in the combined patch calls into the percent code at -288.
-    if mask & PERCENT:
-        p.add_function_call(0x000EF3A8, "src/statusbattery.s",
-                            {0xdead0000: 0x33C14C, 0xdead0001: 0x3412D9})
-    if mask & ICON and mask & PERCENT:
-        p.add_function_call(0x000EF584, "src/statusbatteryiconalt.s",
-                            {0xdead0001: 0x3412E9,
-                             0xe1a00000: struct.unpack("<I", branch_link(-288))[0]})
-    elif mask & ICON:
-        p.add_function_call(0x000EF584, "src/statusbatteryicon.s",
-                            {0xdead0000: 0x33C14C, 0xdead0001: 0x3412E9})
-    if mask & HOUR12:
-        # The formatter's %H ("%2d") and %I ("%02d") both print the 0-23 hour; send both through hour12.
-        start = p.text_end
-        p.add_function_call(0x0013B41C, "src/hour12.s")
-        p.record(0x0013B45C, branch_link(start - 0x0013B45C))
-    p.ips += b"EOF"
+# --- status bar layout ---------------------------------------------------------------------------
 
-    d = f"{OUT}/{mask}"
-    os.makedirs(d)
-    open(f"{d}/code.ips", "wb").write(p.ips)
-    exh = bytearray(open("extheader_E.bin", "rb").read())
-    if mask & (PERCENT | ICON):
-        exheader_add_service(exh, "mcu::HWC")  # battery level comes from the MCU
-    struct.pack_into("<I", exh, 0x18, p.text_end)  # .text size now includes the added code
-    open(f"{d}/exheader.bin", "wb").write(exh)
+def blyt_panes(hud):
+    """{pane name: offset of its section in hud} for HudMenu_00.bclyt."""
+    o, _ = darc_files(hud)["./blyt/HudMenu_00.bclyt"]
+    header, = struct.unpack_from("<H", hud, o + 6)
+    count, = struct.unpack_from("<I", hud, o + 0x10)
+    pos, panes = o + header, {}
+    for _ in range(count):
+        magic = hud[pos:pos+4]; size, = struct.unpack_from("<I", hud, pos + 4)
+        if magic in (b"pan1", b"pic1", b"txt1"):
+            panes[hud[pos+0xC:pos+0x1C].split(b"\0")[0].decode()] = pos
+        pos += size
+    return panes
 
-shutil.copytree("romfs", f"{OUT}/romfs")  # font with % and HUD layout, installed with battery %
-print("patches written to", os.path.abspath(OUT))
+
+def anim_keys(hud, anim, pane, tag):
+    """Offsets in hud of the hermite keys (frame, value, slope floats) of one animation track,
+    plus the offsets of the animation's two frame-count fields (pat1 end frame, pai1 frame size)."""
+    o, size = darc_files(hud)[f"./anim/{anim}"]
+    header, = struct.unpack_from("<H", hud, o + 6)
+    count, = struct.unpack_from("<I", hud, o + 0x10)
+    pos, keys, lengths = o + header, [], []
+    for _ in range(count):
+        magic = hud[pos:pos+4]; sec_size, = struct.unpack_from("<I", hud, pos + 4)
+        if magic == b"pat1":
+            lengths.append(pos + 0x16)                     # end frame
+        if magic == b"pai1":
+            lengths.append(pos + 8)                        # frame size
+            entries, = struct.unpack_from("<H", hud, pos + 0xE)
+            table, = struct.unpack_from("<I", hud, pos + 0x10)
+            for e in range(entries):
+                eo, = struct.unpack_from("<I", hud, pos + table + 4 * e); E = pos + eo
+                if hud[E:E+20].split(b"\0")[0].decode() != pane:
+                    continue
+                for t in range(hud[E + 20]):
+                    to, = struct.unpack_from("<I", hud, E + 0x18 + 4 * t); T = E + to
+                    if hud[T:T+4] != tag:
+                        continue
+                    for g in range(hud[T + 4]):
+                        go, = struct.unpack_from("<I", hud, T + 8 + 4 * g); G = T + go
+                        assert hud[G + 2] == 2, "expected hermite keys"
+                        n, = struct.unpack_from("<H", hud, G + 4); ko, = struct.unpack_from("<I", hud, G + 8)
+                        keys += [G + ko + 12 * k for k in range(n)]
+        pos += sec_size
+    assert keys and len(lengths) == 2
+    return keys, lengths
+
+
+def write_pat(name, base, changed):
+    """Store the bytes where changed differs from base as a patch list."""
+    out, i = bytearray(), 0
+    while i < len(base):
+        if base[i] != changed[i]:
+            j = i
+            while j < len(base) and base[j] != changed[j]:
+                j += 1
+            out += struct.pack("<II", i, j - i) + changed[i:j]
+            i = j
+        else:
+            i += 1
+    open(f"{OUT}/hud/{name}.pat", "wb").write(out)
+    return out
+
+
+def build_hud_options(hud):
+    os.makedirs(f"{OUT}/hud")
+    walk, lengths = anim_keys(hud, "HudMenu_00_WalkCoin.bclan", "P_Walk_00", b"CLVC")
+    coin, _ = anim_keys(hud, "HudMenu_00_WalkCoin.bclan", "P_Coin_00", b"CLVC")
+    # Steps/coins: the WalkCoin animation fades P_Walk_00 (steps) and P_Coin_00 (coins) in and out.
+    for mode, (w, c) in enumerate([(None, None), (255.0, 0.0), (0.0, 255.0), (0.0, 0.0)]):  # alternate, steps, coins, hidden
+        h = bytearray(hud)
+        for keys, alpha in ((walk, w), (coin, c)):
+            if alpha is not None:
+                for k in keys:
+                    struct.pack_into("<f", h, k + 4, alpha)
+        write_pat(f"walkcoin{mode}", hud, h)
+    # Speed: stretch the steps/coins keys and the loop. Only slower: the same animation also plays
+    # short antenna and battery effects in its first 220 frames, which are left as they are.
+    for speed, factor in enumerate([1, 2, 4]):                                              # 6 s, 12 s, 24 s
+        h = bytearray(hud)
+        for k in walk + coin:
+            f, = struct.unpack_from("<f", hud, k)
+            struct.pack_into("<f", h, k, f * factor)
+        for l in lengths:
+            n, = struct.unpack_from("<H", hud, l)
+            struct.pack_into("<H", h, l, n * factor)
+        write_pat(f"speed{speed}", hud, h)
+
+
+def build_hud():
+    hud = bytearray(lz11_decompress(open("fork/hud_LZ.bin", "rb").read()))  # R-YaTian's layout for battery %
+    panes = blyt_panes(hud)
+    # Gap fix: the fork moved the date so its box ends where the hours start ("(Sun)23:29").
+    # Move hours, colon and minutes 7 px right, the gap Nintendo's layout had; "29 100%" still clears the battery icon.
+    for name in ("T_TimeL_00", "T_TimeC_00", "T_TimeR_00"):
+        x, = struct.unpack_from("<f", hud, panes[name] + 0x24)
+        struct.pack_into("<f", hud, panes[name] + 0x24, x + 7)
+    open(f"{OUT}/hud.bin", "wb").write(hud)
+    build_hud_options(bytes(hud))
+    shutil.copy("fork/font/Hud_JP.bcfnt", f"{OUT}/font.bcfnt")
+
+
+# --- status bar texts ----------------------------------------------------------------------------
+
+def date_format(default, choice):
+    if choice == 0:
+        return default                                    # as the language has it, e.g. "%d/%M (%w)"
+    if choice == 1:                                       # no weekday
+        return re.sub(r"\s*\(%w\)|%w,?\s*", "", default).strip()
+    if choice == 2:
+        return "%w"                                       # weekday only
+    return ""                                             # hidden
+
+
+def hours_format(default, choice):
+    return [default, "%I", "%H"][choice]                  # language default, always 09, never 9
+
+
+def build_msbt(romfs):
+    shutil.rmtree(f"{OUT}/msbt", ignore_errors=True)
+    base = os.path.join(romfs, "message_hud")
+    for lang in sorted(os.listdir(base)):
+        d = lz11_decompress(open(os.path.join(base, lang, "hud_msbt_LZ.bin"), "rb").read())
+        labels, texts, _ = msbt_read(d)
+        text = lambda k: texts[labels[k]].decode("utf-16-le").rstrip("\0")
+        os.makedirs(f"{OUT}/msbt/{lang}")
+        for date in range(4):
+            for zero in range(3):
+                new = list(texts)
+                new[labels["lau_date"]] = (date_format(text("lau_date"), date) + "\0").encode("utf-16-le")
+                new[labels["lau_hours"]] = (hours_format(text("lau_hours"), zero) + "\0").encode("utf-16-le")
+                out = msbt_replace_texts(d, new)
+                assert msbt_read(out)[1] == new
+                open(f"{OUT}/msbt/{lang}/d{date}z{zero}.bin", "wb").write(lz11_compress(out))
+
+
+if __name__ == "__main__":
+    for item in ("code", "exheader.bin", "hud.bin", "hud", "font.bcfnt", "patches"):
+        p = f"{OUT}/{item}"
+        shutil.rmtree(p) if os.path.isdir(p) else os.path.exists(p) and os.remove(p)
+    os.makedirs(OUT, exist_ok=True)
+    build_code()
+    build_hud()
+    if len(sys.argv) > 1:
+        build_msbt(sys.argv[1])
+    elif not os.path.isdir(f"{OUT}/msbt"):
+        sys.exit("msbt files missing: pass your HOME Menu romfs dir")
+    print("written to", os.path.abspath(OUT))

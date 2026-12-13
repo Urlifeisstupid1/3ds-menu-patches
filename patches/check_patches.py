@@ -1,31 +1,33 @@
 #!/usr/bin/env python3
-# Self-check: apply every generated patch to a Home Menu .code dump and confirm each hook
-# replaces the expected instruction, each new code block lands in empty space, and no blocks overlap.
-import sys, os
+"""Self-check against your own HOME Menu .code dump: every code tweak hooks the instruction it expects,
+its new code lands in empty space, and no two tweaks overlap, so any selection can be combined.
+
+Usage: check_patches.py <decrypted HOME Menu .code>"""
+import os, sys
+
+EXPECT = {0x0EF3A8: "0730a0e1",   # mov r3, r7          (battery %: after the minutes text is built)
+          0x0EF584: None,         # bl GetBatteryLevel  (battery icon; checked as any BL)
+          0x13B41C: "d730d6e1",   # ldrsb r3, [r6, #7]  (%H hour)
+          0x13B45C: "d730d6e1"}   # ldrsb r3, [r6, #7]  (%I hour)
+
 dump = open(sys.argv[1], "rb").read()
-EXPECT = {0xEF3A8: bytes.fromhex("0730a0e1"),   # mov r3, r7
-          0xEF584: None,                        # bl GetBatteryLevel (checked as any BL)
-          0x13B41C: bytes.fromhex("d730d6e1"),  # ldrsb r3, [r6, #7]  (%H)
-          0x13B45C: bytes.fromhex("d730d6e1")}  # ldrsb r3, [r6, #7]  (%I)
-root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../romfs/patches")
-for mask in range(1, 8):
-    d = open(f"{root}/{mask}/code.ips", "rb").read()
-    assert d[:5] == b"PATCH"; i = 5; spans = []; hooks = []
-    while d[i:i+3] != b"EOF":
+code = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../romfs/code")
+spans = []
+for name in sorted(os.listdir(code)):
+    d = open(os.path.join(code, name), "rb").read(); i = 0; hooks = []
+    while i < len(d):
         off = int.from_bytes(d[i:i+3], "big"); n = int.from_bytes(d[i+3:i+5], "big")
-        if n == 4:
-            assert off in EXPECT, hex(off)
+        if n == 4 and off in EXPECT:
             orig = dump[off:off+4]
-            assert orig[3] == 0xEB if EXPECT[off] is None else orig == EXPECT[off], (mask, hex(off), orig.hex())
+            assert orig[3] == 0xEB if EXPECT[off] is None else orig.hex() == EXPECT[off], (name, hex(off), orig.hex())
             hooks.append(off)
         else:
-            assert set(dump[off:off+n]) == {0}, (mask, hex(off))
-            assert off + n <= 0x206000
-            spans.append((off, off + n))
+            assert set(dump[off:off+n]) == {0}, (name, hex(off), "not empty")
+        spans.append((off, off + n, name))
         i += 5 + n
-    assert i + 3 == len(d), "data after EOF"
-    spans.sort()
-    assert all(a[1] <= b[0] for a, b in zip(spans, spans[1:])), "overlap"
-    want = [h for bit, hs in ((1, [0xEF3A8]), (2, [0xEF584]), (4, [0x13B41C, 0x13B45C])) if mask & bit for h in hs]
-    assert sorted(hooks) == sorted(want), (mask, hooks)
-    print(mask, "ok", [hex(h) for h in hooks])
+    assert i == len(d), name
+    print(name, "ok, hooks", [hex(h) for h in hooks])
+spans.sort()
+for a, b in zip(spans, spans[1:]):
+    assert a[1] <= b[0], f"{a[2]} overlaps {b[2]}"
+print("no overlaps: any combination is safe")
