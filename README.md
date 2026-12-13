@@ -32,9 +32,13 @@ Planned tweaks (steps/coins options, date style, status bar icons, AM/PM, top bu
 
 ## Use
 
-1. Copy `menu-tweaks.3dsx` to `sd:/3ds/` and open it from the Homebrew Launcher.
-2. Up/Down to pick a tweak, A to turn it on or off, X to save.
-3. Press START to restart the 3DS and apply. Luma's **Enable game patching** must be on (hold SELECT while powering on).
+**Install it** in one of two ways:
+- **CIA (recommended):** install `menu-tweaks.cia` with FBI. Menu Tweaks then has its own icon on the HOME Menu.
+- **3DSX:** copy `menu-tweaks.3dsx` to `sd:/3ds/` and open it from the Homebrew Launcher.
+
+Then:
+1. Up/Down to pick a tweak, A to turn it on or off, X to save.
+2. Press START to restart the 3DS and apply. Luma's **Enable game patching** must be on (hold SELECT while powering on).
 
 Turning everything off and saving removes the patch.
 
@@ -48,11 +52,14 @@ Saving copies the chosen one, plus the `%` font and status bar layout when batte
 ## Building
 
 Needs [armips](https://github.com/Kingcom/armips) on PATH, Python 3 and devkitARM
-(or Docker with the `devkitpro/devkitarm` image).
+(or Docker with the `devkitpro/devkitarm` image). The CIA also needs
+[makerom](https://github.com/3DSGuy/Project_CTR) and [bannertool](https://github.com/diasurgical/bannertool) on PATH.
 
     python3 patches/gen_patches.py                     # regenerate romfs/patches
     python3 patches/check_patches.py <dumped .code>    # optional: check patches against a Home Menu dump
     make                                               # or: docker run --rm -v "$PWD":/w -w /w devkitpro/devkitarm make
+    make cia                                           # after make; builds menu-tweaks.cia
+    python3 meta/make_art.py                           # optional: redraw icon, banner and banner sound
 
 | Path | What it is |
 |------|------------|
@@ -61,6 +68,7 @@ Needs [armips](https://github.com/Kingcom/armips) on PATH, Python 3 and devkitAR
 | `patches/romfs/` | Home Menu font with `%` and status bar layout |
 | `patches/extheader_E.bin` | EU Home Menu exheader the patch is based on |
 | `romfs/patches/` | generated patches bundled into the app |
+| `meta/` | CIA icon, banner, banner sound and makerom settings (`app.rsf`) |
 
 ## Help wanted: US and Japanese versions
 

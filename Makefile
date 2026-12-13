@@ -39,8 +39,9 @@ INCLUDES	:=	include
 GRAPHICS	:=	gfx
 GFXBUILD	:=	$(BUILD)
 ROMFS		:=	romfs
+ICON		:=	meta/icon.png
 APP_TITLE	:=	Menu Tweaks
-APP_DESCRIPTION	:=	Home Menu battery % and 12-hour clock
+APP_DESCRIPTION	:=	HOME Menu status bar tweaks
 APP_AUTHOR	:=	homebrew
 #GFXBUILD	:=	$(ROMFS)/gfx
 
@@ -161,7 +162,7 @@ ifneq ($(ROMFS),)
 	export _3DSXFLAGS += --romfs=$(CURDIR)/$(ROMFS)
 endif
 
-.PHONY: all clean
+.PHONY: all clean cia
 
 #---------------------------------------------------------------------------------
 all: $(BUILD) $(GFXBUILD) $(DEPSDIR) $(ROMFS_T3XFILES) $(T3XHFILES)
@@ -183,13 +184,32 @@ endif
 #---------------------------------------------------------------------------------
 clean:
 	@echo clean ...
-	@rm -fr $(BUILD) $(TARGET).3dsx $(OUTPUT).smdh $(TARGET).elf $(GFXBUILD)
+	@rm -fr $(BUILD) $(TARGET).cia $(TARGET).3dsx $(OUTPUT).smdh $(TARGET).elf $(GFXBUILD)
 
 #---------------------------------------------------------------------------------
 $(GFXBUILD)/%.t3x	$(BUILD)/%.h	:	%.t3s
 #---------------------------------------------------------------------------------
 	@echo $(notdir $<)
 	@tex3ds -i $< -H $(BUILD)/$*.h -d $(DEPSDIR)/$*.d -o $(GFXBUILD)/$*.t3x
+
+#---------------------------------------------------------------------------------
+# Installable CIA (needs makerom and bannertool on PATH). Run after `make`.
+#---------------------------------------------------------------------------------
+CIA_UNIQUE_ID	:=	0xB7A3D
+CIA_PRODUCT	:=	CTR-H-MTWK
+
+cia: $(TARGET).cia
+
+$(TARGET).cia: $(TARGET).elf meta/app.rsf meta/icon.png meta/banner.png meta/banner.wav
+	@mkdir -p $(BUILD)
+	bannertool makebanner -i meta/banner.png -a meta/banner.wav -o $(BUILD)/banner.bnr
+	bannertool makesmdh -s "$(APP_TITLE)" -l "$(APP_DESCRIPTION)" -p "$(APP_AUTHOR)" -i meta/icon.png -o $(BUILD)/icon.icn
+	makerom -f cia -o $@ -elf $< -rsf meta/app.rsf -target t \
+		-icon $(BUILD)/icon.icn -banner $(BUILD)/banner.bnr \
+		-DAPP_TITLE="$(APP_TITLE)" -DAPP_PRODUCT_CODE="$(CIA_PRODUCT)" -DAPP_UNIQUE_ID="$(CIA_UNIQUE_ID)" \
+		-DAPP_ROMFS="$(ROMFS)" -DAPP_CATEGORY=Application -DAPP_USE_ON_SD=true -DAPP_ENCRYPTED=false \
+		-DAPP_MEMORY_TYPE=Application -DAPP_SYSTEM_MODE=64MB -DAPP_SYSTEM_MODE_EXT=Legacy \
+		-DAPP_CPU_SPEED=268MHz -DAPP_ENABLE_L2_CACHE=false -DAPP_VERSION_MAJOR=0
 
 #---------------------------------------------------------------------------------
 else

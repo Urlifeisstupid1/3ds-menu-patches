@@ -10,6 +10,7 @@ patches use (load address = offset + `0x100000`).
 - [x] Battery icon with 25% per bar
 - [x] 12-hour clock (`patches/src/hour12.s`, hooks `%H` at `0x13B41C` and `%I` at `0x13B45C`)
 - [x] App: toggle tweaks, save, START restarts the 3DS
+- [x] Installable CIA with its own HOME Menu icon (title ID `000400000B7A3D00`)
 
 ## Files needed from an EU console
 
@@ -116,6 +117,23 @@ Miiverse (Miiverse has been offline since 2017).
 **Next step:** find the launch code (follow what happens after a button press: the label switch at
 `0xE11F4` and the call to `0xD7370` after it are a starting point).
 
+## 7. System Settings: System Update button
+
+Idea: in System Settings → Other Settings, replace **System Update** with a button that opens Menu Tweaks.
+
+**What is known:** System Settings is its own title (EU `0004001000022000`), so Luma can patch it the same
+way as the HOME Menu (`code.ips` + romfs).
+
+**Plan:**
+1. Relabel the button and change its icon: text in System Settings' message files, image in its layout. Likely easy.
+2. Make the button launch the installed Menu Tweaks CIA (title ID `000400000B7A3D00`) instead of the
+   updater: needs finding what the button does in System Settings' code. Research, like the top buttons.
+3. Building a whole settings menu inside System Settings is not planned (undocumented UI code).
+
+**Note:** this removes the normal way to update. The app should be able to turn it back off.
+**Needs:** System Settings dump (GodMode9: `title/00040010/00022000`, `.code`, exheader, romfs).
+**Difficulty:** 1 easy, 2 hard.
+
 ## Suggested order
 
 1. App rework (0), because every tweak below depends on it
@@ -124,3 +142,4 @@ Miiverse (Miiverse has been offline since 2017).
 4. AM/PM and no leading zero (5)
 5. Status bar icons (4)
 6. Top buttons research, then icons (6.1) and remapping (6.3)
+7. System Settings button (7), after the top-button launch code is understood
