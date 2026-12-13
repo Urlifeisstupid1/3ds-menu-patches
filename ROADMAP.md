@@ -12,14 +12,21 @@ patches use (load address = offset + `0x100000`).
 - [x] App: toggle tweaks, save, START restarts the 3DS
 - [x] Installable CIA with its own HOME Menu icon (title ID `000400000B7A3D00`)
 
+## Done (v0.2)
+
+- [x] App builds the patch on the 3DS (section 0)
+- [x] Gap between date and clock (section 1): date 3 px left, clock 2 px right
+- [x] Date style (section 2): Default, No weekday, Weekday only, Hidden
+- [x] Hour leading zero: Default, Always, Never (`lau_hours` set to `%I` or `%H`)
+- [x] Steps/coins (section 3): Alternate, Steps only, Coins only, Hidden; swap every 6/12/24 s
+
 ## Files needed from an EU console
 
 Most tweaks below edit the HOME Menu's romfs, so they need the original files (GodMode9 → mount the
 HOME Menu `.app` → `romfs`):
 
-- [ ] `hud_LZ.bin`: the status bar layout (the one in this repo is R-YaTian's edited copy, made from the JPN HOME Menu)
-- [ ] `message/<language>/hud_msbt_LZ.bin`: status bar text formats (date, hours, minutes), one per language
-- [ ] The layout file(s) for the bottom screen's top buttons (still to be identified, see [Top buttons](#6-top-buttons))
+- [x] Decrypted HOME Menu `.app` (has `hud_LZ.bin`, `message_hud/*/hud_msbt_LZ.bin` and everything else)
+- [ ] System Settings `.app` (for section 7)
 
 ## 0. App rework: build the patch on the 3DS
 
@@ -42,7 +49,10 @@ options below (date styles, 5 steps/coins modes, icon sets, ...) that becomes hu
 **Now:** `13/12 (Sun)23:29  90%`: the date runs into the clock.
 **How:** move the date text box (`T_Date_00`) or the clock boxes (`T_TimeL_00` / `T_TimeR_00`) in the
 `HudMenu_00` layout inside `hud_LZ.bin`. Probably caused by R-YaTian's layout changes for the battery %.
-**Needs:** original `hud_LZ.bin`. **Difficulty:** easy.
+**Findings:** R-YaTian's layout only changes 21 bytes of `HudMenu_00.bclyt` (pane positions/sizes) compared
+with the EU original. Its date box ends at x=76, where the hours box starts, and `23` fills that box
+(digits are 10 px), so there is no gap. The clock can't move far right: `29  90%` / `29 100%` (59 / 63 px;
+the `%` glyph is 19 px) must end by x=168, where the battery icon starts.
 
 ## 2. Date style
 
@@ -55,7 +65,12 @@ Options: `13/12 (Sun)` (default), `13/12`, `Sun 13/12`, `Sun`, no date.
 ## 3. Steps / Play Coins
 
 Options: alternate (default), steps only, coins only, both at once (`1234 · 10`), hidden. Plus the
-alternating speed.
+alternating speed. **Done except "both at once"**: there's no room for a 5-digit step count plus coins
+next to the date; possible when the date is hidden.
+
+`WalkCoin` is a 360-frame loop: `P_Walk_00` alpha 255→0 at frames 67–90 and back at 270–292; `P_Coin_00`
+0→255 at 90–112 and back at 247–270. The modes set those alpha keys; the speed scales their frames and the
+loop length (only slower, because the same animation also has antenna/battery effects in frames 20–220).
 **How it works now:**
 - Steps: text box `T_Walk_00`, filled by the function at `0xEF1EC` (formats the count, then sets the text at `0xEF2EC`).
 - Coins: text box `T_Coin_00` and icon pane `P_Coin_00`, filled by code at `0xEF098` (reads `gamecoin.dat`).
@@ -88,7 +103,12 @@ commit `d3af8bf`.
 **How:** the formatter already has `%t` (AM/PM, chosen by hour < 12). The status bar font
 (`Hud_JP.bcfnt`) has no `A` or `P`: add them the same way `%` was added, then add `%t` to the minutes
 format in `hud_msbt_LZ.bin`. Also: an option to drop the leading zero (`1:29` vs `01:29`).
-**Needs:** `hud_msbt_LZ.bin`, font editing. **Difficulty:** medium.
+**Findings:** `%t` looks up messages labelled `am` and `pm` (strings at `0x13B50C`), which the status bar
+message files don't have, so they must be added to every language's `hud_msbt_LZ.bin` (LBL1 hash table +
+TXT2 + ATR1). The font has `a` and `m` but no `p`, `A` or `P`; it has 13 sheets of 4×7 cells (15×17 px,
+format 9). **Room:** `29am  90%` is 79 px but only ~58 px are free before the battery icon, so AM/PM needs
+the clock moved left, which only fits with a shorter date (No weekday / Weekday only / Hidden).
+**Needs:** font editing. **Difficulty:** medium.
 
 ## 6. Top buttons
 
@@ -105,8 +125,10 @@ Miiverse (Miiverse has been offline since 2017).
 - The code that actually launches the applet for a pressed button has **not** been found yet.
 
 **Ideas, from most to least realistic:**
-1. **Change a button's icon:** the icons are textures in a bottom-screen layout in romfs (file to be
-   identified). Same approach as status bar icons.
+1. **Change a button's icon:** the icon images are in `common_LZ.bin`: `LncApltPictMemo_00`,
+   `LncApltPictFrd_00`, `LncApltPictNews_00`, `LncApltPictWeb_00`, `LncApltPictOlv_00` (Miiverse),
+   `LncApltPictEbird_00`, `LncApltPictHome_00` (`.bclim`). The bottom-screen layouts are in `launcher_LZ.bin`
+   (`LncBase_D_01.bclyt`, `LncBtmBtn_02.bclyt`, ...). Same approach as status bar icons.
 2. **Hide a button** (e.g. Miiverse): layout visibility, possibly plus code so it can't be pressed.
 3. **Point a button at another applet** (e.g. Miiverse → Camera `0x110`, or amiibo Settings `0x119`):
    find the launch code, change the applet ID it passes.

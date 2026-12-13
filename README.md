@@ -12,12 +12,18 @@ patch file on the SD card that Luma applies while the HOME Menu loads, so it is 
 
 Tweaks:
 
-- **Battery % in the status bar** (`35%`), next to the clock. Normally the 3DS only shows a battery icon.
-  The status bar uses its own small font that has no `%` sign, so this tweak also installs a version of that
-  font with `%` added.
-- **Battery icon with 25% per bar.** Each bar of the battery icon stands for 25% of the charge.
-- **12-hour clock**, for example `1:35` instead of `13:35`. There's no AM/PM, because the status bar font
-  has no `A` or `P`.
+| Option | Choices |
+|--------|---------|
+| Battery % | Off, On (`35%` next to the clock; installs a status bar font with `%` added) |
+| Battery icon | Normal, 25% per bar |
+| Clock | 24-hour, 12-hour (no AM/PM yet) |
+| Hour zero | Language default, Always (`09`), Never (`9`) |
+| Date | Default, No weekday (`13/12`), Weekday only (`Sun`), Hidden |
+| Steps/coins | Alternate, Steps only, Coins only, Hidden |
+| Steps/coins swap | Every 6 s, 12 s or 24 s |
+
+Installing any of these also fixes the missing gap between the date and the clock (`(Sun)23:29`) that
+the battery % layout caused.
 
 ![Screenshot](https://github.com/R-YaTian/3ds-battery-patches/blob/master/doc/screenshot.png?raw=true)
 
@@ -37,17 +43,23 @@ Planned tweaks (steps/coins options, date style, status bar icons, AM/PM, top bu
 - **3DSX:** copy `menu-tweaks.3dsx` to `sd:/3ds/` and open it from the Homebrew Launcher.
 
 Then:
-1. Up/Down to pick a tweak, A to turn it on or off, X to save.
+1. Up/Down to pick an option, Left/Right (or A) to change it, X to save.
 2. Press START to restart the 3DS and apply. Luma's **Enable game patching** must be on (hold SELECT while powering on).
 
 Turning everything off and saving removes the patch.
 
 ## How it works
 
-Luma loads one `code.ips` per title, so the app carries a prebuilt patch for every combination of
-switches (`romfs/patches/<n>/`, where n adds up 1 = battery %, 2 = battery icon, 4 = 12-hour clock).
-Saving copies the chosen one, plus the `%` font and status bar layout when battery % is on, to
-`sd:/luma/titles/0004003000009802/`. Settings are kept in `sd:/3ds/menu-tweaks.cfg`.
+Luma applies a `code.ips` and replacement romfs files from `sd:/luma/titles/0004003000009802/` when the
+HOME Menu starts. When you save, the app builds them from what it carries in its own `romfs/`:
+
+- `code.ips`: joins the pieces in `romfs/code/` for the code tweaks you picked (each has its own fixed place
+  in the HOME Menu's free space, so any combination works), plus `exheader.bin`
+- `romfs/hud_LZ.bin` (status bar layout): `romfs/hud.bin` with the patches from `romfs/hud/` for your choices
+- `romfs/message_hud/<language>/hud_msbt_LZ.bin` (status bar texts): picked from `romfs/msbt/`
+- `romfs/font/Hud_JP.bcfnt`: the status bar font with `%`
+
+Settings are kept in `sd:/3ds/menu-tweaks.cfg`.
 
 ## Building
 
@@ -55,20 +67,24 @@ Needs [armips](https://github.com/Kingcom/armips) on PATH, Python 3 and devkitAR
 (or Docker with the `devkitpro/devkitarm` image). The CIA also needs
 [makerom](https://github.com/3DSGuy/Project_CTR) and [bannertool](https://github.com/diasurgical/bannertool) on PATH.
 
-    python3 patches/gen_patches.py                     # regenerate romfs/patches
-    python3 patches/check_patches.py <dumped .code>    # optional: check patches against a Home Menu dump
+    python3 patches/gen_patches.py [romfs dir]         # regenerate romfs/ (romfs dir of your HOME Menu dump
+                                                       #   is needed to rebuild the language files)
+    python3 patches/check_patches.py <dumped .code>    # optional: check code tweaks against a HOME Menu dump
     make                                               # or: docker run --rm -v "$PWD":/w -w /w devkitpro/devkitarm make
     make cia                                           # after make; builds menu-tweaks.cia
     python3 meta/make_art.py                           # optional: redraw icon, banner and banner sound
 
 | Path | What it is |
 |------|------------|
-| `source/main.c` | the app |
-| `patches/src/` | ARM assembly for each tweak |
-| `patches/romfs/` | Home Menu font with `%` and status bar layout |
-| `patches/extheader_E.bin` | EU Home Menu exheader the patch is based on |
-| `romfs/patches/` | generated patches bundled into the app |
-| `meta/` | CIA icon, banner, banner sound and makerom settings (`app.rsf`) |
+| `source/` | the app (`hudfile.h`: patching and writing the layout file) |
+| `patches/src/` | ARM assembly for each code tweak |
+| `patches/fork/` | R-YaTian's status bar layout and `%` font, the starting point |
+| `patches/gen_patches.py` | builds `romfs/` |
+| `patches/ctrfmt.py` | LZ11, DARC and MSBT helpers |
+| `patches/check_patches.py`, `patches/test_hudfile.c` | checks |
+| `patches/extheader_E.bin` | EU HOME Menu exheader |
+| `romfs/` | generated files bundled into the app |
+| `meta/` | CIA icon, banner, banner sound and makerom settings |
 
 ## Help wanted: US and Japanese versions
 

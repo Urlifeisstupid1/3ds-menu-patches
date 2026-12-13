@@ -167,11 +167,12 @@ def build_hud_options(hud):
 def build_hud():
     hud = bytearray(lz11_decompress(open("fork/hud_LZ.bin", "rb").read()))  # R-YaTian's layout for battery %
     panes = blyt_panes(hud)
-    # Gap fix: the fork moved the date so its box ends where the hours start ("(Sun)23:29").
-    # Move hours, colon and minutes 7 px right, the gap Nintendo's layout had; "29 100%" still clears the battery icon.
-    for name in ("T_TimeL_00", "T_TimeC_00", "T_TimeR_00"):
+    # Gap fix: the fork moved the date so its box ends exactly where the hours start ("(Sun)23:29").
+    # The clock can only move 2 px right: "29  90%" / "29 100%" then end at x=164 / 168, where the battery
+    # icon starts. The date moves 3 px left, leaving a 5 px gap.
+    for name, dx in (("T_TimeL_00", 2), ("T_TimeC_00", 2), ("T_TimeR_00", 2), ("T_Date_00", -3)):
         x, = struct.unpack_from("<f", hud, panes[name] + 0x24)
-        struct.pack_into("<f", hud, panes[name] + 0x24, x + 7)
+        struct.pack_into("<f", hud, panes[name] + 0x24, x + dx)
     open(f"{OUT}/hud.bin", "wb").write(hud)
     build_hud_options(bytes(hud))
     shutil.copy("fork/font/Hud_JP.bcfnt", f"{OUT}/font.bcfnt")
