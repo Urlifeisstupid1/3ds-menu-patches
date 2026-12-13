@@ -29,8 +29,8 @@ Tweaks:
 ## Use
 
 1. Copy `menu-tweaks.3dsx` to `sd:/3ds/` and open it from the Homebrew Launcher.
-2. Up/Down to pick a tweak, A to turn it on or off, X to save, START to exit.
-3. Reboot. Luma's **Enable game patching** must be on (hold SELECT while powering on).
+2. Up/Down to pick a tweak, A to turn it on or off, X to save.
+3. Press START to restart the 3DS and apply. Luma's **Enable game patching** must be on (hold SELECT while powering on).
 
 Turning everything off and saving removes the patch.
 

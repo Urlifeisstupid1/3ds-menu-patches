@@ -76,8 +76,8 @@ static void draw(int mask, int cursor, const char *status)
     printf("\x1b[1;1H\x1b[36mMenu Tweaks\x1b[0m  (EU Home Menu 11.17)\n\n");
     for (int i = 0; i < NUM_TWEAKS; i++)
         printf(" %s [%s] %s\n", i == cursor ? ">" : " ", (mask >> i) & 1 ? "\x1b[32mON \x1b[0m" : "OFF", names[i]);
-    printf("\n UP/DOWN select   A toggle\n X save & install  START exit\n\n");
-    printf(" Needs Luma 'Enable game patching'.\n Reboot after saving to apply.\n\n");
+    printf("\n UP/DOWN select   A toggle\n X save & install\n START exit (restarts the 3DS if saved)\n\n");
+    printf(" Needs Luma 'Enable game patching'.\n\n");
     printf(" %s\n", status);
 }
 
@@ -93,21 +93,31 @@ int main(void)
     bool supported = region == CFG_REGION_EUR;
 
     int mask = loadMask(), cursor = 0;
+    bool saved = false;
     const char *status = supported ? "" : "\x1b[31mOnly European consoles are supported.\x1b[0m";
     draw(mask, cursor, status);
 
     while (aptMainLoop()) {
         hidScanInput();
         u32 k = hidKeysDown();
-        if (k & KEY_START) break;
+        if (k & KEY_START) {
+            // Changes only apply once the HOME Menu reloads, so restart if anything was saved.
+            if (saved && R_SUCCEEDED(APT_HardwareResetAsync())) {
+                draw(mask, cursor, "Restarting...");
+                while (aptMainLoop()) gspWaitForVBlank();  // the system closes the app
+            }
+            break;
+        }
         if (!supported) { gspWaitForVBlank(); continue; }
 
         if (k & KEY_DOWN) cursor = (cursor + 1) % NUM_TWEAKS;
         if (k & KEY_UP) cursor = (cursor + NUM_TWEAKS - 1) % NUM_TWEAKS;
         if (k & KEY_A) { mask ^= 1 << cursor; status = "Not saved yet."; }
-        if (k & KEY_X)
-            status = install(mask) ? "\x1b[32mSaved. Reboot your 3DS to apply.\x1b[0m"
-                                   : "\x1b[31mFailed writing to the SD card.\x1b[0m";
+        if (k & KEY_X) {
+            saved = install(mask);
+            status = saved ? "\x1b[32mSaved. Press START to restart and apply.\x1b[0m"
+                           : "\x1b[31mFailed writing to the SD card.\x1b[0m";
+        }
         if (k) draw(mask, cursor, status);
         gspWaitForVBlank();
     }

@@ -65,7 +65,10 @@ for mask in range(1, 8):
         p.add_function_call(0x000EF584, "src/statusbatteryicon.s",
                             {0xdead0000: 0x33C14C, 0xdead0001: 0x3412E9})
     if mask & HOUR12:
+        # The formatter's %H ("%2d") and %I ("%02d") both print the 0-23 hour; send both through hour12.
+        start = p.text_end
         p.add_function_call(0x0013B41C, "src/hour12.s")
+        p.record(0x0013B45C, branch_link(start - 0x0013B45C))
     p.ips += b"EOF"
 
     d = f"{OUT}/{mask}"
