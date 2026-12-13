@@ -1,14 +1,30 @@
 # Menu Tweaks
 
-A 3DS homebrew app that turns Home Menu tweaks on and off:
+> **⚠️ Europe only.** Menu Tweaks works only on **European (EUR) 3DS consoles** running system version **11.17**.
+> It will refuse to run on US, Japanese or other consoles. See [Help wanted: US and Japanese versions](#help-wanted-us-and-japanese-versions).
 
-- **Battery % in the status bar** (`35%`), next to the clock
-- **Battery icon with 25% per bar**
-- **12-hour clock** (no AM/PM: the status bar font has no A or P)
+## What is this?
+
+Menu Tweaks is a homebrew app for hacked 3DS consoles (Luma3DS) that changes how the HOME Menu's
+status bar (the bar at the top of the screen with the clock and battery) looks. Pick the tweaks you want
+in the app, reboot, and they're applied. Nothing on the console itself is changed: everything is a
+patch file on the SD card that Luma applies while the HOME Menu loads, so it is easy to undo.
+
+Tweaks:
+
+- **Battery % in the status bar** (`35%`), next to the clock. Normally the 3DS only shows a battery icon.
+  The status bar uses its own small font that has no `%` sign, so this tweak also installs a version of that
+  font with `%` added.
+- **Battery icon with 25% per bar.** Each bar of the battery icon stands for 25% of the charge.
+- **12-hour clock**, for example `1:35` instead of `13:35`. There's no AM/PM, because the status bar font
+  has no `A` or `P`.
 
 ![Screenshot](https://github.com/R-YaTian/3ds-battery-patches/blob/master/doc/screenshot.png?raw=true)
 
-Supports the **European Home Menu, system version 11.17** only.
+### Requirements
+
+- A European 3DS / 2DS / New 3DS / New 2DS on system version 11.17
+- [Luma3DS](https://github.com/LumaTeam/Luma3DS) custom firmware with the Homebrew Launcher
 
 ## Use
 
@@ -41,6 +57,24 @@ Needs [armips](https://github.com/Kingcom/armips) on PATH, Python 3 and devkitAR
 | `patches/romfs/` | Home Menu font with `%` and status bar layout |
 | `patches/extheader_E.bin` | EU Home Menu exheader the patch is based on |
 | `romfs/patches/` | generated patches bundled into the app |
+
+## Help wanted: US and Japanese versions
+
+The patches modify the HOME Menu's code at exact locations, and those locations are different in the
+US and Japanese HOME Menus. To make US and JPN versions I need these files dumped from a console of that
+region, on system version **11.17**:
+
+1. The **decrypted HOME Menu code** (`.code`)
+2. The **decrypted exheader** (`DecryptedExHeader.bin`)
+3. From the HOME Menu's romfs: **`hud_LZ.bin`** and the **`font/Hud*.bcfnt`** files
+
+All of them can be dumped with GodMode9: in `[1:] SYSNAND CTRNAND` → `title` → `00040030` → `00008f02` (US)
+or `00008202` (JPN) → `content`, press A on the `.app` file and use **NCCH image options**
+(*Extract .code*, and *Mount image to drive* for the exheader and romfs). There is also a
+[guide for dumping the HOME Menu](https://3ds.codeberg.page/homemenu/).
+
+If you're willing to help, **I'd really appreciate a message on Discord: `@urlifeisstupid_alt`**.
+Please don't upload these files publicly: they're Nintendo's code. Send them privately instead.
 
 ## Credits
 
