@@ -26,6 +26,10 @@ Tweaks:
 - A European 3DS / 2DS / New 3DS / New 2DS on system version 11.17
 - [Luma3DS](https://github.com/LumaTeam/Luma3DS) custom firmware with the Homebrew Launcher
 
+## Roadmap
+
+Planned tweaks (steps/coins options, date style, status bar icons, AM/PM, top buttons) and research notes are in [ROADMAP.md](ROADMAP.md).
+
 ## Use
 
 1. Copy `menu-tweaks.3dsx` to `sd:/3ds/` and open it from the Homebrew Launcher.
