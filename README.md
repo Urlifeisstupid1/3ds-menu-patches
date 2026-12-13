@@ -1,29 +1,49 @@
-# 3DS battery patches
+# Menu Tweaks
 
-## Home Menu
-**Battery percent in status bar (statusbatpercent)**  
-This patch replaces date in statusbar with battery percent.
+A 3DS homebrew app that turns Home Menu tweaks on and off:
+
+- **Battery % in the status bar** (`35%`), next to the clock
+- **Battery icon with 25% per bar**
+- **12-hour clock** (no AM/PM: the status bar font has no A or P)
 
 ![Screenshot](https://github.com/R-YaTian/3ds-battery-patches/blob/master/doc/screenshot.png?raw=true)
 
-**Battery icon in status bar with 25% bars (statusbaticon)**  
-This patch makes the battery icon display each bar as 25% of battery charge.
-## Menu Tweaks app
-The [menu-tweaks](menu-tweaks) folder holds a homebrew app for European consoles that turns these patches, plus a 12-hour clock, on and off.
+Supports the **European Home Menu, system version 11.17** only.
+
+## Use
+
+1. Copy `menu-tweaks.3dsx` to `sd:/3ds/` and open it from the Homebrew Launcher.
+2. Up/Down to pick a tweak, A to turn it on or off, X to save, START to exit.
+3. Reboot. Luma's **Enable game patching** must be on (hold SELECT while powering on).
+
+Turning everything off and saving removes the patch.
+
+## How it works
+
+Luma loads one `code.ips` per title, so the app carries a prebuilt patch for every combination of
+switches (`romfs/patches/<n>/`, where n adds up 1 = battery %, 2 = battery icon, 4 = 12-hour clock).
+Saving copies the chosen one, plus the `%` font and status bar layout when battery % is on, to
+`sd:/luma/titles/0004003000009802/`. Settings are kept in `sd:/3ds/menu-tweaks.cfg`.
 
 ## Building
-- Dump DecryptedExHeader.bin for your HomeMenu from your 3DS ([guide](https://3ds.codeberg.page/homemenu/)) and place it next to createips.py
 
-- Rename DecryptedExHeader.bin to extheader_U.bin, extheader_E.bin, extheader_J.bin depending on the region its from
+Needs [armips](https://github.com/Kingcom/armips) on PATH, Python 3 and devkitARM
+(or Docker with the `devkitpro/devkitarm` image).
 
-- Install [Python](https://www.python.org/)
+    python3 patches/gen_patches.py                     # regenerate romfs/patches
+    python3 patches/check_patches.py <dumped .code>    # optional: check patches against a Home Menu dump
+    make                                               # or: docker run --rm -v "$PWD":/w -w /w devkitpro/devkitarm make
 
-- Download [armips](https://buildbot.orphis.net/armips/) ([mirror](https://www.romhacking.net/utilities/635/)) and place it next to createips.py
+| Path | What it is |
+|------|------------|
+| `source/main.c` | the app |
+| `patches/src/` | ARM assembly for each tweak |
+| `patches/romfs/` | Home Menu font with `%` and status bar layout |
+| `patches/extheader_E.bin` | EU Home Menu exheader the patch is based on |
+| `romfs/patches/` | generated patches bundled into the app |
 
-- Either run ``createips.py`` or ``make``
 ## Credits
-- nowrep (Original author)
-- LittleFIve233
-- Trademarked69
-- James-Makoto
-- R-YaTian
+
+- nowrep (original battery patches)
+- LittleFIve233, Trademarked69, James-Makoto
+- R-YaTian (battery % next to the clock, `%` font)

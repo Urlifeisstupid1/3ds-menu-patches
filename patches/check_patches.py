@@ -6,7 +6,7 @@ dump = open(sys.argv[1], "rb").read()
 EXPECT = {0xEF3A8: bytes.fromhex("0730a0e1"),   # mov r3, r7
           0xEF584: None,                        # bl GetBatteryLevel (checked as any BL)
           0x13B41C: bytes.fromhex("d730d6e1")}  # ldrsb r3, [r6, #7]
-root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "romfs/patches")
+root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../romfs/patches")
 for mask in range(1, 8):
     d = open(f"{root}/{mask}/code.ips", "rb").read()
     assert d[:5] == b"PATCH"; i = 5; spans = []; hooks = []
