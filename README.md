@@ -8,6 +8,9 @@ This patch replaces date in statusbar with battery percent.
 
 **Battery icon in status bar with 25% bars (statusbaticon)**  
 This patch makes the battery icon display each bar as 25% of battery charge.
+## Menu Tweaks app
+The [menu-tweaks](menu-tweaks) folder holds a homebrew app for European consoles that turns these patches, plus a 12-hour clock, on and off.
+
 ## Building
 - Dump DecryptedExHeader.bin for your HomeMenu from your 3DS ([guide](https://3ds.codeberg.page/homemenu/)) and place it next to createips.py
 
