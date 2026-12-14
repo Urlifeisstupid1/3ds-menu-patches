@@ -170,24 +170,75 @@ static bool install(void)
     return saveConfig() && ok;
 }
 
+static const char *help[NUM_OPTIONS] = {
+    [OPT_PERCENT]  = "Shows the battery level next to the clock.",
+    [OPT_ICON]     = "Each bar of the battery icon is 25%.",
+    [OPT_CLOCK]    = "am/pm needs a Date setting other than Default.",
+    [OPT_ZERO]     = "Leading zero on the hour: 09:07 or 9:07.",
+    [OPT_DATE]     = "How much of the date to show.",
+    [OPT_WALKCOIN] = "Which counter the status bar shows.",
+    [OPT_SPEED]    = "How often steps and coins swap.",
+};
+
+static PrintConsole top, bottom;
+
+// Bottom screen: 40x30 characters of 8x8 px. Each option is a 3-line row; buttons below them.
+#define ROW_Y(i)    (2 + 3 * (i))  // text line of option i
+#define VALUE_X     20             // "<" column; ">" is at column 38
+#define BUTTON_Y    25
+
+// What the status bar will look like (English, at 21:07), so changes can be seen before saving.
+static void preview(char *out, size_t size)
+{
+    const char *date[] = { "14/12 (Mon)", "14/12", "Mon", "" };
+    const char *hour = values[OPT_CLOCK] == 0 ? "21" : values[OPT_ZERO] == 2 ? "9" : "09";
+    snprintf(out, size, "%s %s:07%s%s", date[values[OPT_DATE]], hour,
+             values[OPT_CLOCK] == 2 ? "pm" : "", values[OPT_PERCENT] ? "  82%" : "");
+}
+
 static void draw(int cursor, const char *status)
 {
+    char bar[48];
+    preview(bar, sizeof bar);
+    consoleSelect(&top);
     consoleClear();
-    printf("\x1b[1;1H\x1b[36mMenu Tweaks\x1b[0m  (EU HOME Menu 11.17)\n\n");
+    printf("\x1b[1;1H\x1b[46;30m%-50s\x1b[0m", " Menu Tweaks  -  EU HOME Menu 11.17");
+    printf("\x1b[4;3HStatus bar preview:");
+    printf("\x1b[6;3H\x1b[47;30m %-44s \x1b[0m", bar);
+    printf("\x1b[10;3H\x1b[36m%s\x1b[0m", options[cursor].name);
+    printf("\x1b[11;3H%s", help[cursor]);
+    printf("\x1b[15;3H%s", status);
+    printf("\x1b[24;3HTouch < > or use the D-Pad and A");
+    printf("\x1b[25;3HX  save and restart the 3DS");
+    printf("\x1b[26;3HSTART  quit without saving");
+    printf("\x1b[28;3H\x1b[90mNeeds Luma 'Enable game patching'.\x1b[0m");
+
+    consoleSelect(&bottom);
+    consoleClear();
     for (int i = 0; i < NUM_OPTIONS; i++) {
-        bool on = values[i] != 0;
-        printf(" %s %-17s %s%s\x1b[0m\n", i == cursor ? ">" : " ", options[i].name,
-               on ? "\x1b[32m" : "", options[i].choices[values[i]]);
+        const char *bg = i == cursor ? "\x1b[44m" : "";
+        for (int line = -1; line <= 1; line++)  // highlight the whole row
+            printf("\x1b[%d;1H%s%40s\x1b[0m", ROW_Y(i) + line + 1, bg, "");
+        printf("\x1b[%d;2H%s%s", ROW_Y(i) + 1, bg, options[i].name);
+        printf("\x1b[%d;%dH%s\x1b[33m<\x1b[37m %s%-15s\x1b[37m \x1b[33m>\x1b[0m", ROW_Y(i) + 1, VALUE_X + 1, bg,
+               values[i] ? "\x1b[32m" : "", options[i].choices[values[i]]);
     }
-    printf("\n UP/DOWN select  LEFT/RIGHT or A change\n X save & install\n START exit (restarts the 3DS if saved)\n\n");
-    printf(" Needs Luma 'Enable game patching'.\n\n");
-    printf(" %s\n", status);
+    for (int line = 0; line < 3; line++)
+        printf("\x1b[%d;2H\x1b[42;30m%24s\x1b[0m \x1b[41;37m%13s\x1b[0m", BUTTON_Y + line + 1, "", "");
+    printf("\x1b[%d;6H\x1b[42;30mSave & restart (X)\x1b[0m", BUTTON_Y + 2);
+    printf("\x1b[%d;30H\x1b[41;37mQuit\x1b[0m", BUTTON_Y + 2);
+}
+
+static void change(int i, int step)
+{
+    values[i] = (values[i] + step + options[i].count) % options[i].count;
 }
 
 int main(void)
 {
     gfxInitDefault();
-    consoleInit(GFX_TOP, NULL);
+    consoleInit(GFX_TOP, &top);
+    consoleInit(GFX_BOTTOM, &bottom);
     romfsInit();
     cfguInit();
 
@@ -197,40 +248,57 @@ int main(void)
 
     loadConfig();
     int cursor = 0;
-    bool saved = false;
     const char *status = supported ? "" : "\x1b[31mOnly European consoles are supported.\x1b[0m";
     draw(cursor, status);
 
     while (aptMainLoop()) {
         hidScanInput();
         u32 k = hidKeysDown();
-        if (k & KEY_START) {
-            // Changes only apply once the HOME Menu reloads, so restart if anything was saved.
-            // ptm:sysm reboots right away (Luma allows it); APT's reset only happens once the app closes.
-            if (saved && R_SUCCEEDED(ptmSysmInit())) {
-                draw(cursor, "Restarting...");
-                PTMSYSM_RebootAsync(0);
-                ptmSysmExit();
-                while (aptMainLoop()) gspWaitForVBlank();
-            }
-            break;
-        }
+        if (k & KEY_START) break;
         if (!supported) { gspWaitForVBlank(); continue; }
 
+        bool save = k & KEY_X, quit = false;
+        if (k & KEY_TOUCH) {
+            touchPosition t;
+            hidTouchRead(&t);
+            int col = t.px / 8, line = t.py / 8;
+            int row = (line - ROW_Y(0) + 1) / 3;
+            if (line >= ROW_Y(0) - 1 && row < NUM_OPTIONS) {
+                cursor = row;
+                if (col >= VALUE_X - 1) {  // left half of the value goes back, right half forward
+                    change(row, col < VALUE_X + 10 ? -1 : 1);
+                    status = "Not saved yet.";
+                }
+            } else if (line >= BUTTON_Y && line < BUTTON_Y + 3) {
+                save = col >= 1 && col < 25;
+                quit = col >= 26;
+            }
+        }
+        if (quit) break;
         if (k & KEY_DOWN) cursor = (cursor + 1) % NUM_OPTIONS;
         if (k & KEY_UP) cursor = (cursor + NUM_OPTIONS - 1) % NUM_OPTIONS;
         int step = (k & (KEY_RIGHT | KEY_A)) ? 1 : (k & KEY_LEFT) ? -1 : 0;
         if (step) {
-            values[cursor] = (values[cursor] + step + options[cursor].count) % options[cursor].count;
+            change(cursor, step);
             status = "Not saved yet.";
         }
-        if ((k & KEY_X) && values[OPT_CLOCK] == 2 && values[OPT_DATE] == 0) {
+        if (save && values[OPT_CLOCK] == 2 && values[OPT_DATE] == 0) {
             // "29pm 100%" pushes the clock 20 px left, into a full-length date.
             status = "\x1b[31mam/pm needs a shorter Date setting.\x1b[0m";
-        } else if (k & KEY_X) {
-            saved = install();
-            status = saved ? "\x1b[32mSaved. Press START to restart and apply.\x1b[0m"
-                           : "\x1b[31mFailed writing to the SD card.\x1b[0m";
+        } else if (save) {
+            draw(cursor, "Saving...");
+            if (!install()) {
+                status = "\x1b[31mFailed writing to the SD card.\x1b[0m";
+            } else if (R_SUCCEEDED(ptmSysmInit())) {
+                // Changes apply once the HOME Menu reloads. ptm:sysm reboots right away (Luma allows it).
+                draw(cursor, "\x1b[32mSaved. Restarting...\x1b[0m");
+                PTMSYSM_RebootAsync(0);
+                ptmSysmExit();
+                while (aptMainLoop()) gspWaitForVBlank();
+                break;
+            } else {
+                status = "\x1b[32mSaved.\x1b[0m Restart the 3DS to apply.";
+            }
         }
         if (k) draw(cursor, status);
         gspWaitForVBlank();
