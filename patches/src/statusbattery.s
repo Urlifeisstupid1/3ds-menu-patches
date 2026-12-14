@@ -25,7 +25,14 @@ _start:
     bl getBatteryLevel
     mov r7, r0
 
-    add r12, r12, 4
+    ; Append after the minutes text, wherever it ends (e.g. "29pm" with am/pm). The writes below
+    ; go to [r12 + 0x10], so point r12 0x10 before the terminating NUL. Was a fixed "add r12, r12, 4".
+    add r8, r12, 0x10 ; r8 = text buffer (caller's sp + 0x10)
+findend:
+    ldrh r9, [r8], 2
+    cmp r9, 0
+    bne findend
+    sub r12, r8, 2 + 0x10
 
     cmp r0, 0
     beq zerobat

@@ -21,7 +21,7 @@ enum { OPT_PERCENT, OPT_ICON, OPT_CLOCK, OPT_ZERO, OPT_DATE, OPT_WALKCOIN, OPT_S
 static const Option options[NUM_OPTIONS] = {
     [OPT_PERCENT]  = { "Battery %",        2, { "Off", "On" } },
     [OPT_ICON]     = { "Battery icon",     2, { "Normal", "25% per bar" } },
-    [OPT_CLOCK]    = { "Clock",            2, { "24-hour", "12-hour" } },
+    [OPT_CLOCK]    = { "Clock",            3, { "24-hour", "12-hour", "12-hour am/pm" } },
     [OPT_ZERO]     = { "Hour zero",        3, { "Default", "Always (09)", "Never (9)" } },
     [OPT_DATE]     = { "Date",             4, { "Default", "No weekday", "Weekday only", "Hidden" } },
     [OPT_WALKCOIN] = { "Steps/coins",      4, { "Alternate", "Steps only", "Coins only", "Hidden" } },
@@ -109,10 +109,10 @@ static bool installHud(void)
     if (!hud) return false;
     char path[64];
     bool ok = true;
-    const int which[2] = { OPT_WALKCOIN, OPT_SPEED };
-    const char *names[2] = { "walkcoin", "speed" };
-    for (int i = 0; i < 2 && ok; i++) {
-        snprintf(path, sizeof path, "romfs:/hud/%s%d.pat", names[i], values[which[i]]);
+    const char *names[3] = { "walkcoin", "speed", "ampm" };
+    const int choice[3] = { values[OPT_WALKCOIN], values[OPT_SPEED], values[OPT_CLOCK] == 2 };
+    for (int i = 0; i < 3 && ok; i++) {
+        snprintf(path, sizeof path, "romfs:/hud/%s%d.pat", names[i], choice[i]);
         uint8_t *pat = readFile(path, &patSize);
         ok = pat && applyPatch(hud, size, pat, patSize);
         free(pat);
@@ -141,7 +141,8 @@ static bool installMessages(bool install)
         }
         mkdir(dst, 0777);
         snprintf(dst + strlen(dst), sizeof dst - strlen(dst), "/hud_msbt_LZ.bin");
-        snprintf(src, sizeof src, "romfs:/msbt/%s/d%dz%d.bin", e->d_name, values[OPT_DATE], values[OPT_ZERO]);
+        snprintf(src, sizeof src, "romfs:/msbt/%s/d%dz%da%d.bin", e->d_name, values[OPT_DATE], values[OPT_ZERO],
+                 values[OPT_CLOCK] == 2);
         ok &= copyFile(src, dst);
     }
     closedir(d);
@@ -158,7 +159,7 @@ static bool install(void)
     // Only our own files are removed; anything else in the folder is left alone.
     remove(ROMFS_DIR "/hud_LZ.bin");
     remove(ROMFS_DIR "/font/Hud_JP.bcfnt");
-    bool romfs = values[OPT_PERCENT] || values[OPT_ZERO] || values[OPT_DATE] || values[OPT_WALKCOIN] || values[OPT_SPEED];
+    bool romfs = values[OPT_PERCENT] || values[OPT_CLOCK] == 2 || values[OPT_ZERO] || values[OPT_DATE] || values[OPT_WALKCOIN] || values[OPT_SPEED];
     if (romfs) {
         mkdir(ROMFS_DIR, 0777);
         mkdir(ROMFS_DIR "/font", 0777);
@@ -220,7 +221,10 @@ int main(void)
             values[cursor] = (values[cursor] + step + options[cursor].count) % options[cursor].count;
             status = "Not saved yet.";
         }
-        if (k & KEY_X) {
+        if ((k & KEY_X) && values[OPT_CLOCK] == 2 && values[OPT_DATE] == 0) {
+            // "29pm 100%" pushes the clock 20 px left, into a full-length date.
+            status = "\x1b[31mam/pm needs a shorter Date setting.\x1b[0m";
+        } else if (k & KEY_X) {
             saved = install();
             status = saved ? "\x1b[32mSaved. Press START to restart and apply.\x1b[0m"
                            : "\x1b[31mFailed writing to the SD card.\x1b[0m";

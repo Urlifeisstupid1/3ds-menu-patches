@@ -132,17 +132,42 @@ def msbt_read(d):
     return labels, texts, sections
 
 
-def msbt_replace_texts(d, new_texts):
-    """Rebuild an MSBT with its TXT2 strings replaced (other sections unchanged)."""
-    labels, texts, sections = msbt_read(d)
+def msbt_label_hash(name, buckets):
+    h = 0
+    for c in name.encode():
+        h = (h * 0x492 + c) & 0xFFFFFFFF
+    return h % buckets
+
+
+def msbt_write(d, labels, texts):
+    """Rebuild an MSBT with new labels ({name: text index}) and texts. Messages may only be added at the
+    end; ATR1 and TSY1 get entries for them (empty attributes, the last message's style)."""
+    _, old_texts, sections = msbt_read(d)
+    extra = len(texts) - len(old_texts)
+    assert extra >= 0 and sorted(labels.values()) == list(range(len(texts)))
     out = bytearray(d[:0x20])
     for magic, body in sections:
-        if magic == b"TXT2":
-            cnt = len(new_texts)
-            body = bytearray(struct.pack("<I", cnt)); off = 4 + 4 * cnt; offs = []
-            for t in new_texts:
+        if magic == b"LBL1":
+            buckets, = struct.unpack_from("<I", body, 0)
+            slots = [[] for _ in range(buckets)]
+            for name, idx in labels.items():
+                slots[msbt_label_hash(name, buckets)].append((name, idx))
+            table, entries = bytearray(struct.pack("<I", buckets)), bytearray()
+            for slot in slots:
+                table += struct.pack("<II", len(slot), 4 + 8 * buckets + len(entries))
+                for name, idx in slot:
+                    entries += bytes([len(name)]) + name.encode() + struct.pack("<I", idx)
+            body = table + entries
+        elif magic == b"ATR1":
+            size, = struct.unpack_from("<I", body, 4)
+            body = struct.pack("<II", len(texts), size) + body[8:] + bytes(size * extra)
+        elif magic == b"TXT2":
+            body = bytearray(struct.pack("<I", len(texts))); off = 4 + 4 * len(texts); offs = []
+            for t in texts:
                 offs.append(off); off += len(t)
-            body += struct.pack(f"<{cnt}I", *offs) + b"".join(new_texts)
+            body += struct.pack(f"<{len(texts)}I", *offs) + b"".join(texts)
+        elif magic == b"TSY1":
+            body = body + body[-4:] * extra
         out += magic + struct.pack("<I", len(body)) + bytes(8) + body
         while len(out) % 16:
             out.append(0xAB)

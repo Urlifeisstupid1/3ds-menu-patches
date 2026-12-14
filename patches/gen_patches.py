@@ -8,8 +8,8 @@
                         writes it as hud_LZ.bin)
   hud/<option><n>.pat   byte patches for hud.bin, one per option choice: repeated
                         [u32 offset][u32 length][bytes]; choices of different options never overlap
-  font.bcfnt            status bar font with % added
-  msbt/<lang>/d<date>z<zero>.bin
+  font.bcfnt            status bar font with % added, and "p" (for am/pm)
+  msbt/<lang>/d<date>z<zero>a<ampm>.bin
                         status bar texts per language and option, LZ11-compressed
 
 Usage: gen_patches.py [HOME Menu romfs dir]
@@ -17,11 +17,12 @@ The romfs dir (from your own console) is needed to (re)build the msbt files; wit
 armips must be on PATH. Patch helpers come from nowrep's createips.py and its forks.
 """
 import os, re, shutil, struct, subprocess, sys
-from ctrfmt import lz11_compress, lz11_decompress, darc_files, msbt_read, msbt_replace_texts
+from ctrfmt import lz11_compress, lz11_decompress, darc_files, msbt_read, msbt_write
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 os.chdir(HERE)  # the .s files include "src/..." relative to here
 OUT = os.path.join(HERE, "../romfs")
+AMPM_WIDTH = 20  # width of "pm" in the status bar font (p 8 + m 12), checked in build_font
 FREE_START, FREE_END = 0x20560C, 0x206000  # free space at the end of .text in the EU HOME Menu
 
 
@@ -162,6 +163,14 @@ def build_hud_options(hud):
             n, = struct.unpack_from("<H", hud, l)
             struct.pack_into("<H", h, l, n * factor)
         write_pat(f"speed{speed}", hud, h)
+    # am/pm: "29pm 100%" is wider than "29 100%", so the clock and date move left by the width of "pm".
+    panes = blyt_panes(hud)
+    for ampm, dx in enumerate([0, -AMPM_WIDTH]):
+        h = bytearray(hud)
+        for name in ("T_TimeL_00", "T_TimeC_00", "T_TimeR_00", "T_Date_00"):
+            x, = struct.unpack_from("<f", hud, panes[name] + 0x24)
+            struct.pack_into("<f", h, panes[name] + 0x24, x + dx)
+        write_pat(f"ampm{ampm}", hud, h)
 
 
 def build_hud():
@@ -175,7 +184,31 @@ def build_hud():
         struct.pack_into("<f", hud, panes[name] + 0x24, x + dx)
     open(f"{OUT}/hud.bin", "wb").write(hud)
     build_hud_options(bytes(hud))
-    shutil.copy("fork/font/Hud_JP.bcfnt", f"{OUT}/font.bcfnt")
+    open(f"{OUT}/font.bcfnt", "wb").write(build_font())
+
+
+def build_font():
+    """R-YaTian's font (with %), plus "p" for am/pm: the font has no Latin p, but the Cyrillic р (U+0440)
+    looks the same, so p is mapped to that glyph. Added to the last CMAP block (a sorted list of
+    (code, glyph) pairs), which ends the file."""
+    f = bytearray(open("fork/font/Hud_JP.bcfnt", "rb").read())
+    cmap = f.rfind(b"CMAP")
+    size, lo, hi, method, _, nxt, n = struct.unpack_from("<IHHHHIH", f, cmap + 4)
+    assert method == 2 and nxt == 0 and cmap + size == len(f)
+    pairs = [struct.unpack_from("<HH", f, cmap + 22 + 4 * k) for k in range(n)]
+    cyr = [g for c, g in pairs if c == 0x440]
+    assert cyr and ord("p") not in dict(pairs)
+    cwdh = f.find(b"CWDH")
+    advance = lambda g: f[cwdh + 16 + 3 * g + 2]  # glyphs start at 0
+    assert advance(cyr[0]) + advance(42) == AMPM_WIDTH  # glyph 42 is m
+    pairs = sorted(pairs + [(ord("p"), cyr[0])])
+    body = struct.pack("<H", len(pairs)) + b"".join(struct.pack("<HH", *p) for p in pairs)
+    block = b"CMAP" + struct.pack("<IHHHHI", 0, lo, hi, method, 0, 0) + body
+    block += b"\0" * (-len(block) % 4)
+    struct.pack_into("<I", block := bytearray(block), 4, len(block))
+    f = f[:cmap] + block
+    struct.pack_into("<I", f, 0x0C, len(f))
+    return bytes(f)
 
 
 # --- status bar texts ----------------------------------------------------------------------------
@@ -200,16 +233,25 @@ def build_msbt(romfs):
     for lang in sorted(os.listdir(base)):
         d = lz11_decompress(open(os.path.join(base, lang, "hud_msbt_LZ.bin"), "rb").read())
         labels, texts, _ = msbt_read(d)
+        enc = lambda t: (t + "\0").encode("utf-16-le")
         text = lambda k: texts[labels[k]].decode("utf-16-le").rstrip("\0")
         os.makedirs(f"{OUT}/msbt/{lang}")
         for date in range(4):
             for zero in range(3):
-                new = list(texts)
-                new[labels["lau_date"]] = (date_format(text("lau_date"), date) + "\0").encode("utf-16-le")
-                new[labels["lau_hours"]] = (hours_format(text("lau_hours"), zero) + "\0").encode("utf-16-le")
-                out = msbt_replace_texts(d, new)
-                assert msbt_read(out)[1] == new
-                open(f"{OUT}/msbt/{lang}/d{date}z{zero}.bin", "wb").write(lz11_compress(out))
+                for ampm in range(2):
+                    new_labels, new = dict(labels), list(texts)
+                    new[labels["lau_date"]] = enc(date_format(text("lau_date"), date))
+                    new[labels["lau_hours"]] = enc(hours_format(text("lau_hours"), zero))
+                    if ampm:  # %t prints the "am" / "pm" message
+                        new[labels["lau_minutes"]] = enc(text("lau_minutes") + "%t")
+                        for word in ("am", "pm"):
+                            new_labels[word] = len(new)
+                            new.append(enc(word))
+                    out = msbt_write(d, new_labels, new)
+                    assert msbt_read(out)[:2] == (new_labels, new)
+                    if (date, zero, ampm) == (0, 0, 0):
+                        assert out == d  # all defaults: the original file
+                    open(f"{OUT}/msbt/{lang}/d{date}z{zero}a{ampm}.bin", "wb").write(lz11_compress(out))
 
 
 if __name__ == "__main__":

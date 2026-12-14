@@ -19,6 +19,7 @@ patches use (load address = offset + `0x100000`).
 - [x] Date style (section 2): Default, No weekday, Weekday only, Hidden
 - [x] Hour leading zero: Default, Always, Never (`lau_hours` set to `%I` or `%H`)
 - [x] Steps/coins (section 3): Alternate, Steps only, Coins only, Hidden; swap every 6/12/24 s
+- [x] am/pm (section 5): Clock "12-hour am/pm" shows `11:29pm`
 
 ## Files needed from an EU console
 
@@ -105,10 +106,13 @@ commit `d3af8bf`.
 format in `hud_msbt_LZ.bin`. Also: an option to drop the leading zero (`1:29` vs `01:29`).
 **Findings:** `%t` looks up messages labelled `am` and `pm` (strings at `0x13B50C`), which the status bar
 message files don't have, so they must be added to every language's `hud_msbt_LZ.bin` (LBL1 hash table +
-TXT2 + ATR1). The font has `a` and `m` but no `p`, `A` or `P`; it has 13 sheets of 4×7 cells (15×17 px,
-format 9). **Room:** `29am  90%` is 79 px but only ~58 px are free before the battery icon, so AM/PM needs
-the clock moved left, which only fits with a shorter date (No weekday / Weekday only / Hidden).
-**Needs:** font editing. **Difficulty:** medium.
+TXT2 + ATR1). The font has `a` and `m` but no `p`, `A` or `P`; it has 3 sheets of 4×7 cells (15×17 px,
+format 9). **Room:** `29pm 100%` is 20 px wider than `29 100%`, so the clock and date move 20 px left,
+which only fits with a shorter date (No weekday / Weekday only / Hidden).
+**Done:** lowercase `am`/`pm`. Nothing in the font is replaced: `p` is mapped to the Cyrillic `р` glyph,
+which looks the same (one CMAP entry added). `am`/`pm` messages are added to every language and
+`lau_minutes` becomes `%m%t`. The battery % code now appends after the end of the minutes text instead
+of at a fixed spot.
 
 ## 6. Top buttons
 
@@ -161,7 +165,7 @@ way as the HOME Menu (`code.ips` + romfs).
 1. App rework (0), because every tweak below depends on it
 2. Gap (1) and date style (2), once the original files are dumped
 3. Steps/coins options (3)
-4. AM/PM and no leading zero (5)
+4. ~~AM/PM and no leading zero (5)~~ done
 5. Status bar icons (4)
 6. Top buttons research, then icons (6.1) and remapping (6.3)
 7. System Settings button (7), after the top-button launch code is understood

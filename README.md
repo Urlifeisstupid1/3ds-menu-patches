@@ -16,7 +16,7 @@ Tweaks:
 |--------|---------|
 | Battery % | Off, On (`35%` next to the clock; installs a status bar font with `%` added) |
 | Battery icon | Normal, 25% per bar |
-| Clock | 24-hour, 12-hour (no AM/PM yet) |
+| Clock | 24-hour, 12-hour, 12-hour am/pm (`11:29pm`; needs a Date setting other than Default, to make room) |
 | Hour zero | Language default, Always (`09`), Never (`9`) |
 | Date | Default, No weekday (`13/12`), Weekday only (`Sun`), Hidden |
 | Steps/coins | Alternate, Steps only, Coins only, Hidden |
@@ -34,7 +34,7 @@ the battery % layout caused.
 
 ## Roadmap
 
-Planned tweaks (steps/coins options, date style, status bar icons, AM/PM, top buttons) and research notes are in [ROADMAP.md](ROADMAP.md).
+Planned tweaks (status bar icons, top buttons) and research notes are in [ROADMAP.md](ROADMAP.md).
 
 ## Use
 
