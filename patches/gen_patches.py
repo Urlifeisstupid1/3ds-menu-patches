@@ -144,6 +144,7 @@ def build_hud_options(hud):
     os.makedirs(f"{OUT}/hud")
     walk, lengths = anim_keys(hud, "HudMenu_00_WalkCoin.bclan", "P_Walk_00", b"CLVC")
     coin, _ = anim_keys(hud, "HudMenu_00_WalkCoin.bclan", "P_Coin_00", b"CLVC")
+    shine, _ = anim_keys(hud, "HudMenu_00_WalkCoin.bclan", "P_Coin_00", b"CLTS")  # texture slides across
     # Steps/coins: the WalkCoin animation fades P_Walk_00 (steps) and P_Coin_00 (coins) in and out.
     for mode, (w, c) in enumerate([(None, None), (255.0, 0.0), (0.0, 255.0), (0.0, 0.0)]):  # alternate, steps, coins, hidden
         h = bytearray(hud)
@@ -151,6 +152,10 @@ def build_hud_options(hud):
             if alpha is not None:
                 for k in keys:
                     struct.pack_into("<f", h, k + 4, alpha)
+        if mode == 2:  # coins only: the shine (frames 170-190) would flash every loop, so hold its start
+            start, = struct.unpack_from("<f", hud, shine[0] + 4)
+            for k in shine:
+                struct.pack_into("<ff", h, k + 4, start, 0.0)
         write_pat(f"walkcoin{mode}", hud, h)
     # Speed: stretch the steps/coins keys and the loop. Only slower: the same animation also plays
     # short antenna and battery effects in its first 220 frames, which are left as they are.
