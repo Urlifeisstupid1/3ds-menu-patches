@@ -206,9 +206,12 @@ int main(void)
         u32 k = hidKeysDown();
         if (k & KEY_START) {
             // Changes only apply once the HOME Menu reloads, so restart if anything was saved.
-            if (saved && R_SUCCEEDED(APT_HardwareResetAsync())) {
+            // ptm:sysm reboots right away (Luma allows it); APT's reset only happens once the app closes.
+            if (saved && R_SUCCEEDED(ptmSysmInit())) {
                 draw(cursor, "Restarting...");
-                while (aptMainLoop()) gspWaitForVBlank();  // the system closes the app
+                PTMSYSM_RebootAsync(0);
+                ptmSysmExit();
+                while (aptMainLoop()) gspWaitForVBlank();
             }
             break;
         }
