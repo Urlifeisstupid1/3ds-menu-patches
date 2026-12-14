@@ -1,5 +1,6 @@
 // Menu Tweaks: pick HOME Menu tweaks, then build and install the matching Luma patch files.
 #include <3ds.h>
+#include <citro2d.h>
 #include <dirent.h>
 #include <stdio.h>
 #include <string.h>
@@ -172,61 +173,133 @@ static bool install(void)
 
 static const char *help[NUM_OPTIONS] = {
     [OPT_PERCENT]  = "Shows the battery level next to the clock.",
-    [OPT_ICON]     = "Each bar of the battery icon is 25%.",
-    [OPT_CLOCK]    = "am/pm needs a Date setting other than Default.",
+    [OPT_ICON]     = "Each bar of the battery icon stands for 25%.",
+    [OPT_CLOCK]    = "am/pm needs a Date setting other than Default, to make room.",
     [OPT_ZERO]     = "Leading zero on the hour: 09:07 or 9:07.",
     [OPT_DATE]     = "How much of the date to show.",
-    [OPT_WALKCOIN] = "Which counter the status bar shows.",
-    [OPT_SPEED]    = "How often steps and coins swap.",
+    [OPT_WALKCOIN] = "Which counter the status bar shows: steps, Play Coins or both.",
+    [OPT_SPEED]    = "How often steps and Play Coins take turns.",
 };
 
-static PrintConsole top, bottom;
+// --- drawing (citro2d), in the style of the console's system software ---------------------------
 
-// Bottom screen: 40x30 characters of 8x8 px. Each option is a 3-line row; buttons below them.
-#define ROW_Y(i)    (2 + 3 * (i))  // text line of option i
-#define VALUE_X     20             // "<" column; ">" is at column 38
-#define BUTTON_Y    25
+#define RGB(r, g, b) C2D_Color32(r, g, b, 255)
+#define C_BG      RGB(250, 245, 214)
+#define C_PANEL   RGB(234, 227, 190)
+#define C_BUTTON  RGB(255, 255, 250)
+#define C_EDGE    RGB(196, 190, 168)
+#define C_SHADOW  RGB(214, 208, 180)
+#define C_TEXT    RGB(72, 72, 72)
+#define C_DIM     RGB(140, 136, 120)
+#define C_SELECT  RGB(76, 214, 112)
+#define C_PILL    RGB(88, 152, 196)
+#define C_ON      RGB(52, 160, 84)
+#define C_BAR     RGB(110, 110, 110)
+#define C_TAB     RGB(84, 84, 84)
+#define C_WHITE   RGB(255, 255, 255)
+#define C_ERROR   RGB(206, 64, 64)
+
+static C2D_TextBuf textBuf;
+
+static void rrect(float x, float y, float w, float h, float r, u32 c)
+{
+    C2D_DrawRectSolid(x + r, y, 0, w - 2 * r, h, c);
+    C2D_DrawRectSolid(x, y + r, 0, w, h - 2 * r, c);
+    C2D_DrawCircleSolid(x + r, y + r, 0, r, c);
+    C2D_DrawCircleSolid(x + w - r, y + r, 0, r, c);
+    C2D_DrawCircleSolid(x + r, y + h - r, 0, r, c);
+    C2D_DrawCircleSolid(x + w - r, y + h - r, 0, r, c);
+}
+
+// A raised button: shadow, edge, face; a green ring when selected.
+static void button(float x, float y, float w, float h, bool selected)
+{
+    rrect(x, y + 2, w, h, 6, C_SHADOW);
+    if (selected) rrect(x - 2, y - 2, w + 4, h + 4, 8, C_SELECT);
+    rrect(x, y, w, h, 6, C_EDGE);
+    rrect(x + 1, y + 1, w - 2, h - 2, 5, C_BUTTON);
+}
+
+// flags: 0 (left), C2D_AlignCenter (x is the centre) or C2D_AlignRight (x is the right edge).
+static void text(float x, float y, float scale, u32 color, u32 flags, const char *str)
+{
+    C2D_Text t;
+    C2D_TextParse(&t, textBuf, str);
+    C2D_TextOptimize(&t);
+    C2D_DrawText(&t, C2D_WithColor | flags, x, y, 0, scale, scale, color);
+}
+
+static void dots(float x0, float x1, float y)
+{
+    for (float x = x0; x < x1; x += 6) C2D_DrawRectSolid(x, y, 0, 2, 2, C_EDGE);
+}
+
+// Bottom screen layout, shared by drawing and touch.
+#define ROW_X 12
+#define ROW_W 296
+#define ROW_H 24
+#define ROW_Y(i) (8 + 27 * (i))
+#define VAL_X 166  // value pill: VAL_X..VAL_X+VAL_W; the left half goes back, the right half forward
+#define VAL_W 136
+#define BAR_Y 208
 
 // What the status bar will look like (English, at 21:07), so changes can be seen before saving.
 static void preview(char *out, size_t size)
 {
     const char *date[] = { "14/12 (Mon)", "14/12", "Mon", "" };
     const char *hour = values[OPT_CLOCK] == 0 ? "21" : values[OPT_ZERO] == 2 ? "9" : "09";
-    snprintf(out, size, "%s %s:07%s%s", date[values[OPT_DATE]], hour,
+    snprintf(out, size, "%s  %s:07%s%s", date[values[OPT_DATE]], hour,
              values[OPT_CLOCK] == 2 ? "pm" : "", values[OPT_PERCENT] ? "  82%" : "");
 }
 
-static void draw(int cursor, const char *status)
+static void draw(C3D_RenderTarget *top, C3D_RenderTarget *bottom, int cursor, const char *status, u32 statusColor)
 {
     char bar[48];
     preview(bar, sizeof bar);
-    consoleSelect(&top);
-    consoleClear();
-    printf("\x1b[1;1H\x1b[46;30m%-50s\x1b[0m", " Menu Tweaks  -  EU HOME Menu 11.17");
-    printf("\x1b[4;3HStatus bar preview:");
-    printf("\x1b[6;3H\x1b[47;30m %-44s \x1b[0m", bar);
-    printf("\x1b[10;3H\x1b[36m%s\x1b[0m", options[cursor].name);
-    printf("\x1b[11;3H%s", help[cursor]);
-    printf("\x1b[15;3H%s", status);
-    printf("\x1b[24;3HTouch < > or use the D-Pad and A");
-    printf("\x1b[25;3HX  save and restart the 3DS");
-    printf("\x1b[26;3HSTART  quit without saving");
-    printf("\x1b[28;3H\x1b[90mNeeds Luma 'Enable game patching'.\x1b[0m");
+    C2D_TextBufClear(textBuf);
+    C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
 
-    consoleSelect(&bottom);
-    consoleClear();
+    C2D_TargetClear(top, C_BG);
+    C2D_SceneBegin(top);
+    text(200, 10, 0.9f, C_TEXT, C2D_AlignCenter, "Menu Tweaks");
+    text(200, 38, 0.5f, C_DIM, C2D_AlignCenter, "HOME Menu status bar  -  Europe, 11.17");
+    dots(24, 378, 62);
+    rrect(20, 74, 360, 60, 8, C_PANEL);
+    text(36, 80, 0.5f, C_DIM, 0, "Status bar preview");
+    rrect(36, 100, 328, 24, 4, RGB(150, 150, 150));
+    text(357, 103, 0.6f, RGB(40, 40, 40), C2D_AlignRight, bar);  // shadow, like the real bar's outline
+    text(356, 102, 0.6f, C_WHITE, C2D_AlignRight, bar);
+    rrect(20, 142, 360, 66, 8, C_PANEL);
+    rrect(32, 150, 118, 20, 5, C_PILL);
+    text(91, 152, 0.5f, C_WHITE, C2D_AlignCenter, options[cursor].name);
+    C2D_Text t;
+    C2D_TextParse(&t, textBuf, help[cursor]);
+    C2D_TextOptimize(&t);
+    C2D_DrawText(&t, C2D_WithColor | C2D_WordWrap, 34, 176, 0, 0.5f, 0.5f, C_TEXT, 336.0f);
+    text(380, 216, 0.55f, statusColor, C2D_AlignRight, status);
+
+    C2D_TargetClear(bottom, C_BG);
+    C2D_SceneBegin(bottom);
     for (int i = 0; i < NUM_OPTIONS; i++) {
-        const char *bg = i == cursor ? "\x1b[44m" : "";
-        for (int line = -1; line <= 1; line++)  // highlight the whole row
-            printf("\x1b[%d;1H%s%40s\x1b[0m", ROW_Y(i) + line + 1, bg, "");
-        printf("\x1b[%d;2H%s%s", ROW_Y(i) + 1, bg, options[i].name);
-        printf("\x1b[%d;%dH%s\x1b[33m<\x1b[37m %s%-15s\x1b[37m \x1b[33m>\x1b[0m", ROW_Y(i) + 1, VALUE_X + 1, bg,
-               values[i] ? "\x1b[32m" : "", options[i].choices[values[i]]);
+        float y = ROW_Y(i);
+        button(ROW_X, y, ROW_W, ROW_H, i == cursor);
+        text(ROW_X + 10, y + 4, 0.55f, C_TEXT, 0, options[i].name);
+        rrect(VAL_X, y + 3, VAL_W, ROW_H - 6, 5, values[i] ? C_ON : C_PILL);
+        text(VAL_X + 8, y + 4, 0.55f, C_WHITE, 0, "<");
+        text(VAL_X + VAL_W - 8, y + 4, 0.55f, C_WHITE, C2D_AlignRight, ">");
+        text(VAL_X + VAL_W / 2, y + 5, 0.5f, C_WHITE, C2D_AlignCenter, options[i].choices[values[i]]);
     }
-    for (int line = 0; line < 3; line++)
-        printf("\x1b[%d;2H\x1b[42;30m%24s\x1b[0m \x1b[41;37m%13s\x1b[0m", BUTTON_Y + line + 1, "", "");
-    printf("\x1b[%d;6H\x1b[42;30mSave & restart (X)\x1b[0m", BUTTON_Y + 2);
-    printf("\x1b[%d;30H\x1b[41;37mQuit\x1b[0m", BUTTON_Y + 2);
+    C2D_DrawRectSolid(0, BAR_Y + 6, 0, 320, 240 - BAR_Y - 6, C_BAR);
+    rrect(0, BAR_Y, 130, 40, 10, C_TAB);
+    rrect(140, BAR_Y, 180, 40, 10, C_TAB);
+    rrect(14, BAR_Y + 9, 40, 14, 4, C_WHITE);
+    text(34, BAR_Y + 9, 0.4f, C_TAB, C2D_AlignCenter, "START");
+    text(62, BAR_Y + 6, 0.65f, C_WHITE, 0, "Quit");
+    C2D_DrawCircleSolid(162, BAR_Y + 16, 0, 8, C_WHITE);
+    text(162, BAR_Y + 9, 0.45f, C_TAB, C2D_AlignCenter, "X");
+    text(176, BAR_Y + 6, 0.65f, C_WHITE, 0, "Save & restart");
+
+    C3D_FrameEnd(0);
 }
 
 static void change(int i, int step)
@@ -237,8 +310,12 @@ static void change(int i, int step)
 int main(void)
 {
     gfxInitDefault();
-    consoleInit(GFX_TOP, &top);
-    consoleInit(GFX_BOTTOM, &bottom);
+    C3D_Init(C3D_DEFAULT_CMDBUF_SIZE);
+    C2D_Init(C2D_DEFAULT_MAX_OBJECTS);
+    C2D_Prepare();
+    C3D_RenderTarget *top = C2D_CreateScreenTarget(GFX_TOP, GFX_LEFT);
+    C3D_RenderTarget *bottom = C2D_CreateScreenTarget(GFX_BOTTOM, GFX_LEFT);
+    textBuf = C2D_TextBufNew(1024);
     romfsInit();
     cfguInit();
 
@@ -248,62 +325,64 @@ int main(void)
 
     loadConfig();
     int cursor = 0;
-    const char *status = supported ? "" : "\x1b[31mOnly European consoles are supported.\x1b[0m";
-    draw(cursor, status);
+    const char *status = supported ? "" : "Only European consoles are supported.";
+    u32 statusColor = supported ? C_DIM : C_ERROR;
 
     while (aptMainLoop()) {
         hidScanInput();
         u32 k = hidKeysDown();
         if (k & KEY_START) break;
-        if (!supported) { gspWaitForVBlank(); continue; }
 
         bool save = k & KEY_X, quit = false;
         if (k & KEY_TOUCH) {
             touchPosition t;
             hidTouchRead(&t);
-            int col = t.px / 8, line = t.py / 8;
-            int row = (line - ROW_Y(0) + 1) / 3;
-            if (line >= ROW_Y(0) - 1 && row < NUM_OPTIONS) {
+            int row = (t.py - ROW_Y(0) + 2) / 27;
+            if (t.py >= BAR_Y) {
+                quit = t.px < 135;
+                save = !quit;
+            } else if (t.py >= ROW_Y(0) - 2 && row < NUM_OPTIONS) {
                 cursor = row;
-                if (col >= VALUE_X - 1) {  // left half of the value goes back, right half forward
-                    change(row, col < VALUE_X + 10 ? -1 : 1);
-                    status = "Not saved yet.";
+                if (t.px >= VAL_X - 4 && supported) {
+                    change(row, t.px < VAL_X + VAL_W / 2 ? -1 : 1);
+                    status = "Not saved yet."; statusColor = C_DIM;
                 }
-            } else if (line >= BUTTON_Y && line < BUTTON_Y + 3) {
-                save = col >= 1 && col < 25;
-                quit = col >= 26;
             }
         }
         if (quit) break;
         if (k & KEY_DOWN) cursor = (cursor + 1) % NUM_OPTIONS;
         if (k & KEY_UP) cursor = (cursor + NUM_OPTIONS - 1) % NUM_OPTIONS;
         int step = (k & (KEY_RIGHT | KEY_A)) ? 1 : (k & KEY_LEFT) ? -1 : 0;
-        if (step) {
+        if (step && supported) {
             change(cursor, step);
-            status = "Not saved yet.";
+            status = "Not saved yet."; statusColor = C_DIM;
         }
-        if (save && values[OPT_CLOCK] == 2 && values[OPT_DATE] == 0) {
+        if (save && !supported) {
+            // nothing to do: the status already says why
+        } else if (save && values[OPT_CLOCK] == 2 && values[OPT_DATE] == 0) {
             // "29pm 100%" pushes the clock 20 px left, into a full-length date.
-            status = "\x1b[31mam/pm needs a shorter Date setting.\x1b[0m";
+            status = "am/pm needs a shorter Date setting."; statusColor = C_ERROR;
         } else if (save) {
-            draw(cursor, "Saving...");
+            draw(top, bottom, cursor, "Saving...", C_DIM);
             if (!install()) {
-                status = "\x1b[31mFailed writing to the SD card.\x1b[0m";
+                status = "Failed writing to the SD card."; statusColor = C_ERROR;
             } else if (R_SUCCEEDED(ptmSysmInit())) {
                 // Changes apply once the HOME Menu reloads. ptm:sysm reboots right away (Luma allows it).
-                draw(cursor, "\x1b[32mSaved. Restarting...\x1b[0m");
+                draw(top, bottom, cursor, "Saved. Restarting...", C_ON);
                 PTMSYSM_RebootAsync(0);
                 ptmSysmExit();
                 while (aptMainLoop()) gspWaitForVBlank();
                 break;
             } else {
-                status = "\x1b[32mSaved.\x1b[0m Restart the 3DS to apply.";
+                status = "Saved. Restart the 3DS to apply."; statusColor = C_ON;
             }
         }
-        if (k) draw(cursor, status);
-        gspWaitForVBlank();
+        draw(top, bottom, cursor, status, statusColor);
     }
 
+    C2D_TextBufDelete(textBuf);
+    C2D_Fini();
+    C3D_Fini();
     cfguExit();
     romfsExit();
     gfxExit();

@@ -43,7 +43,7 @@ Planned tweaks (status bar icons, top buttons) and research notes are in [ROADMA
 - **3DSX:** copy `menu-tweaks.3dsx` to `sd:/3ds/` and open it from the Homebrew Launcher.
 
 Then:
-1. Tap `<` / `>` on the bottom screen (or use the D-Pad and A) to change an option. The top screen shows a
+1. Tap the left or right half of an option's value on the bottom screen (or use the D-Pad and A) to change it. The top screen shows a
    preview of the status bar.
 2. Tap **Save & restart** (or press X): the 3DS restarts with the new settings. START or **Quit** leaves
    without saving. Luma's **Enable game patching** must be on (hold SELECT while powering on).
