@@ -109,8 +109,8 @@ message files don't have, so they must be added to every language's `hud_msbt_LZ
 TXT2 + ATR1). The font has `a` and `m` but no `p`, `A` or `P`; it has 3 sheets of 4×7 cells (15×17 px,
 format 9). **Room:** `29pm 100%` is 20 px wider than `29 100%`, so the clock and date move 20 px left,
 which only fits with a shorter date (No weekday / Weekday only / Hidden).
-**Done:** lowercase `am`/`pm`. Nothing in the font is replaced: `p` is mapped to the Cyrillic `р` glyph,
-which looks the same (one CMAP entry added). `am`/`pm` messages are added to every language and
+**Done:** lowercase `am`/`pm`. Nothing in the font is replaced: `p` is mapped to the Cyrillic `р` glyph in the font's `%`–`x` table,
+which looks the same (one table entry changed; adding it to the last CMAP block does not work, the 3DS stops at the table). The minutes box is widened 20 px so the text does not wrap. `am`/`pm` messages are added to every language and
 `lau_minutes` becomes `%m%t`. The battery % code now appends after the end of the minutes text instead
 of at a fixed spot.
 

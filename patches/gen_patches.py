@@ -163,13 +163,16 @@ def build_hud_options(hud):
             n, = struct.unpack_from("<H", hud, l)
             struct.pack_into("<H", h, l, n * factor)
         write_pat(f"speed{speed}", hud, h)
-    # am/pm: "29pm 100%" is wider than "29 100%", so the clock and date move left by the width of "pm".
+    # am/pm: "29pm 100%" is wider than "29 100%", so the clock and date move left by the width of "pm"
+    # and the minutes box grows by the same amount.
     panes = blyt_panes(hud)
     for ampm, dx in enumerate([0, -AMPM_WIDTH]):
         h = bytearray(hud)
         for name in ("T_TimeL_00", "T_TimeC_00", "T_TimeR_00", "T_Date_00"):
             x, = struct.unpack_from("<f", hud, panes[name] + 0x24)
             struct.pack_into("<f", h, panes[name] + 0x24, x + dx)
+        w, = struct.unpack_from("<f", hud, panes["T_TimeR_00"] + 0x44)  # wider, or the text wraps
+        struct.pack_into("<f", h, panes["T_TimeR_00"] + 0x44, w - dx)
         write_pat(f"ampm{ampm}", hud, h)
 
 
@@ -189,25 +192,22 @@ def build_hud():
 
 def build_font():
     """R-YaTian's font (with %), plus "p" for am/pm: the font has no Latin p, but the Cyrillic р (U+0440)
-    looks the same, so p is mapped to that glyph. Added to the last CMAP block (a sorted list of
-    (code, glyph) pairs), which ends the file."""
+    looks the same, so p is mapped to that glyph. p falls in the first CMAP block (a glyph table for
+    % to x, with 0xFFFF for missing), and the 3DS stops there, so the entry is set in that table."""
     f = bytearray(open("fork/font/Hud_JP.bcfnt", "rb").read())
-    cmap = f.rfind(b"CMAP")
-    size, lo, hi, method, _, nxt, n = struct.unpack_from("<IHHHHIH", f, cmap + 4)
-    assert method == 2 and nxt == 0 and cmap + size == len(f)
-    pairs = [struct.unpack_from("<HH", f, cmap + 22 + 4 * k) for k in range(n)]
-    cyr = [g for c, g in pairs if c == 0x440]
-    assert cyr and ord("p") not in dict(pairs)
+    table = f.find(b"CMAP")
+    _, lo, hi, method = struct.unpack_from("<IHHH", f, table + 4)
+    assert method == 1 and lo <= ord("p") <= hi
+    entry = table + 20 + 2 * (ord("p") - lo)
+    assert struct.unpack_from("<H", f, entry)[0] == 0xFFFF
+    scan = f.rfind(b"CMAP")
+    n, = struct.unpack_from("<H", f, scan + 20)
+    cyr = dict(struct.unpack_from("<HH", f, scan + 22 + 4 * k) for k in range(n))[0x440]
     cwdh = f.find(b"CWDH")
     advance = lambda g: f[cwdh + 16 + 3 * g + 2]  # glyphs start at 0
-    assert advance(cyr[0]) + advance(42) == AMPM_WIDTH  # glyph 42 is m
-    pairs = sorted(pairs + [(ord("p"), cyr[0])])
-    body = struct.pack("<H", len(pairs)) + b"".join(struct.pack("<HH", *p) for p in pairs)
-    block = b"CMAP" + struct.pack("<IHHHHI", 0, lo, hi, method, 0, 0) + body
-    block += b"\0" * (-len(block) % 4)
-    struct.pack_into("<I", block := bytearray(block), 4, len(block))
-    f = f[:cmap] + block
-    struct.pack_into("<I", f, 0x0C, len(f))
+    m, = struct.unpack_from("<H", f, table + 20 + 2 * (ord("m") - lo))
+    assert advance(cyr) + advance(m) == AMPM_WIDTH
+    struct.pack_into("<H", f, entry, cyr)
     return bytes(f)
 
 
