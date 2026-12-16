@@ -5,7 +5,6 @@
 #include <stdlib.h>
 #include <time.h>
 #include "statusbar.h"
-#include "statusbar_t3x.h"
 #include <dirent.h>
 #include <stdio.h>
 #include <string.h>
@@ -65,17 +64,41 @@ static bool saveConfig(void)
     return fclose(f) == 0;
 }
 
+static bool writeFile(const char *path, const uint8_t *data, size_t size)
+{
+    FILE *out = fopen(path, "wb");
+    bool ok = out && fwrite(data, 1, size, out) == size;
+    if (out && fclose(out) != 0) ok = false;
+    return ok;
+}
+
 static bool copyFile(const char *src, const char *dst)
 {
     size_t size;
     uint8_t *data = readFile(src, &size);
-    if (!data) return false;
-    FILE *out = fopen(dst, "wb");
-    bool ok = out && fwrite(data, 1, size, out) == size;
-    if (out && fclose(out) != 0) ok = false;
+    bool ok = data && writeFile(dst, data, size);
     free(data);
     return ok;
 }
+
+// One of our files, made from the console's own copy (in the HOME Menu's romfs, mounted as home:)
+// and our diff. NULL if the file is missing or is not the one the diff was made for.
+static uint8_t *buildFile(const char *home, bool lz, const char *dif, size_t *size)
+{
+    size_t rawSize, srcSize = 0, difSize;
+    uint8_t *raw = readFile(home, &rawSize), *d = readFile(dif, &difSize);
+    uint8_t *src = raw && lz ? lz11Decompress(raw, rawSize, &srcSize) : raw;
+    if (src == raw) srcSize = rawSize;
+    uint8_t *out = src && d ? applyDiff(src, srcSize, d, difSize, size) : NULL;
+    if (src != raw) free(src);
+    free(raw);
+    free(d);
+    return out;
+}
+
+// Built at start from the console's files: the status bar layout (before option patches) and font.
+static uint8_t *hudBase, *fontData;
+static size_t hudSize, fontSize;
 
 // Appends a file's bytes to an open file.
 static bool appendFile(FILE *out, const char *src)
@@ -110,9 +133,10 @@ static bool installCode(void)
 
 static bool installHud(void)
 {
-    size_t size, patSize;
-    uint8_t *hud = readFile("romfs:/hud.bin", &size);
+    size_t size = hudSize, patSize;
+    uint8_t *hud = malloc(size);
     if (!hud) return false;
+    memcpy(hud, hudBase, size);
     char path[64];
     bool ok = true;
     const char *names[3] = { "walkcoin", "speed", "ampm" };
@@ -135,7 +159,7 @@ static bool installMessages(bool install)
     if (!d) return false;
     bool ok = true;
     struct dirent *e;
-    char src[320], dst[320];
+    char src[320], dst[320], home[320];
     if (install) mkdir(ROMFS_DIR "/message_hud", 0777);
     while ((e = readdir(d))) {
         if (e->d_name[0] == '.') continue;
@@ -147,9 +171,13 @@ static bool installMessages(bool install)
         }
         mkdir(dst, 0777);
         snprintf(dst + strlen(dst), sizeof dst - strlen(dst), "/hud_msbt_LZ.bin");
-        snprintf(src, sizeof src, "romfs:/msbt/%s/d%dz%da%d.bin", e->d_name, values[OPT_DATE], values[OPT_ZERO],
+        snprintf(src, sizeof src, "romfs:/msbt/%s/d%dz%da%d.dif", e->d_name, values[OPT_DATE], values[OPT_ZERO],
                  values[OPT_CLOCK] == 2);
-        ok &= copyFile(src, dst);
+        snprintf(home, sizeof home, "home:/message_hud/%s/hud_msbt_LZ.bin", e->d_name);
+        size_t size;
+        uint8_t *msbt = buildFile(home, true, src, &size);
+        ok &= msbt && writeLz11Literal(dst, msbt, size);
+        free(msbt);
     }
     closedir(d);
     return ok;
@@ -169,7 +197,7 @@ static bool install(void)
     if (romfs) {
         mkdir(ROMFS_DIR, 0777);
         mkdir(ROMFS_DIR "/font", 0777);
-        ok &= copyFile("romfs:/font.bcfnt", ROMFS_DIR "/font/Hud_JP.bcfnt");
+        ok &= writeFile(ROMFS_DIR "/font/Hud_JP.bcfnt", fontData, fontSize);
         ok &= installHud();
     }
     ok &= installMessages(romfs);
@@ -203,7 +231,6 @@ enum { TOP_LEFT = 1, TOP_RIGHT = 2, BOTTOM_LEFT = 4, BOTTOM_RIGHT = 8, ALL = 15 
 typedef struct { float at; u32 color; } Stop;
 
 static C2D_TextBuf textBuf;
-static C2D_SpriteSheet hudSheet;
 static float fontLine = 30;  // the system font's line feed at scale 1, set at start
 
 static u32 mix(u32 a, u32 b, float t)
@@ -353,11 +380,51 @@ static void unclip(void)
 
 // The layout's 16 px text from this font is drawn at full size, pixel for pixel, as the HOME Menu does.
 
+// The preview's pictures, made at start from the console's files, in one texture.
+static StatusSprites sprites;
+static C3D_Tex hudTex;
+static Tex3DS_SubTexture hudSub[SB_ICONS + 96];
+static bool hudReady;
+
+static Pic *hudPic(int i) { return i < SB_ICONS ? &sprites.icon[i] : &sprites.glyph[i - SB_ICONS].pic; }
+
+static bool hudAtlas(void)
+{
+    enum { W = 256, H = 256 };
+    if (!C3D_TexInit(&hudTex, W, H, GPU_RGBA8)) return false;
+    u32 *tex = hudTex.data;
+    memset(tex, 0, hudTex.size);
+    int x = 0, y = 0, rowH = 0;
+    for (int i = 0; i < SB_ICONS + 96; i++) {
+        Pic *p = hudPic(i);
+        if (!p->px) continue;
+        if (x + p->w > W) { x = 0; y += rowH + 1; rowH = 0; }
+        if (y + p->h > H) return false;
+        for (int py = 0; py < p->h; py++)
+            for (int px = 0; px < p->w; px++) {
+                // 8x8 tiles in Morton order; the texture's first row is the picture's bottom.
+                int tx = x + px, ty = H - 1 - (y + py), m = 0;
+                for (int b = 0; b < 3; b++) m |= ((tx >> b) & 1) << (2 * b) | ((ty >> b) & 1) << (2 * b + 1);
+                tex[((ty / 8) * (W / 8) + tx / 8) * 64 + m] = PX(*p, px, py);
+            }
+        hudSub[i] = (Tex3DS_SubTexture){ p->w, p->h, (float)x / W, 1 - (float)y / H, (float)(x + p->w) / W,
+                                         1 - (float)(y + p->h) / H };
+        x += p->w + 1;
+        if (p->h > rowH) rowH = p->h;
+    }
+    C3D_TexFlush(&hudTex);
+    C3D_TexSetFilter(&hudTex, GPU_NEAREST, GPU_NEAREST);  // sharp pixels
+    return true;
+}
+
+static void hudImage(int i, int x, int y)
+{
+    if (hudPic(i)->px) C2D_DrawImageAt((C2D_Image){ &hudTex, &hudSub[i] }, x, y, 0, NULL, 1, 1);
+}
+
 static const HudGlyph *hudGlyph(char c)
 {
-    for (size_t i = 0; i < sizeof hudGlyphs / sizeof *hudGlyphs; i++)
-        if (hudGlyphs[i].code == c) return &hudGlyphs[i];
-    return NULL;
+    return c >= 32 && c < 128 && sprites.glyph[c - 32].pic.px ? &sprites.glyph[c - 32] : NULL;
 }
 
 static int hudWidth(const char *s)
@@ -377,14 +444,9 @@ static void hudText(const char *s, int x0, int x1, int align)
     for (; *s; s++) {
         const HudGlyph *g = hudGlyph(*s);
         if (!g) continue;
-        C2D_DrawImageAt(C2D_SpriteSheetGetImage(hudSheet, g->sprite), x + g->left, 2, 0, NULL, 1, 1);
+        hudImage(SB_ICONS + *s - 32, x + g->left, 2);
         x += g->advance;
     }
-}
-
-static void hudImage(int sprite, int x, int y)
-{
-    C2D_DrawImageAt(C2D_SpriteSheetGetImage(hudSheet, sprite), x, y, 0, NULL, 1, 1);
 }
 
 // The console's state, read once a second.
@@ -508,7 +570,7 @@ static float maxScroll(void) { return fmaxf(0, 2 + NUM_OPTIONS * PITCH - (PITCH 
 static void drawTop(int cursor, const char *status, u32 statusColor)
 {
     C2D_DrawRectangle(0, 0, 0, 400, 240, RGB(0xF2EBB2), RGB(0xF2EBB2), RGB(0xF2E9A3), RGB(0xF2E9A3));
-    drawStatusBar();
+    if (hudReady) drawStatusBar();
     textMid("Menu Tweaks", 200, 37 - lineHeight(T_TITLE) / 2, lineHeight(T_TITLE), T_TITLE, RGB(0x1C93C2), C2D_AlignCenter);
     for (float x = 18; x <= 382; x += 8) C2D_DrawCircleSolid(x, 57, 0, 1.4f, RGB(0xB0A66E));
 
@@ -602,8 +664,6 @@ int main(void)
     C3D_RenderTarget *top = C2D_CreateScreenTarget(GFX_TOP, GFX_LEFT);
     C3D_RenderTarget *bottom = C2D_CreateScreenTarget(GFX_BOTTOM, GFX_LEFT);
     textBuf = C2D_TextBufNew(2048);
-    hudSheet = C2D_SpriteSheetLoadFromMem(statusbar_t3x, statusbar_t3x_size);
-    C3D_TexSetFilter(C2D_SpriteSheetGetImage(hudSheet, 0).tex, GPU_NEAREST, GPU_NEAREST);  // sharp pixels
     fontLine = fontGetInfo(fontGetSystemFont())->lineFeed * 30.0f / fontGetGlyphInfo(fontGetSystemFont())->cellHeight;
     listTop = ceilf(3 + lineHeight(T_SMALL));
     romfsInit();
@@ -619,9 +679,20 @@ int main(void)
     CFGU_SecureInfoGetRegion(&region);
     bool supported = region == CFG_REGION_EUR;
 
+    // The HOME Menu's own files, read from the console: the app ships only our changes to them.
+    bool home = supported && R_SUCCEEDED(romfsMountFromTitle(0x0004003000009802ULL, MEDIATYPE_NAND, "home"));
+    if (home) {
+        hudBase = buildFile("home:/hud_LZ.bin", true, "romfs:/hud.dif", &hudSize);
+        fontData = buildFile("home:/font/Hud_JP.bcfnt", false, "romfs:/font.dif", &fontSize);
+    }
+    const char *status = !supported ? "Only European consoles are supported."
+                       : !home ? "Can't read the HOME Menu's files."
+                       : !hudBase || !fontData ? "This HOME Menu version isn't supported." : "";
+    supported = supported && hudBase && fontData;
+    hudReady = supported && statusSpritesBuild(&sprites, hudBase, hudSize, fontData, fontSize) && hudAtlas();
+
     loadConfig();
     int cursor = 0;
-    const char *status = supported ? "" : "Only European consoles are supported.";
     u32 statusColor = supported ? RGB(0x8C8466) : RGB(0xE0301A);
     touchPosition start = { 0 }, last = { 0 };
     bool dragging = false;
@@ -691,11 +762,15 @@ int main(void)
     if (mcuOk) mcuHwcExit();
     if (ptmOk) ptmuExit();
     if (acOk) acExit();
-    C2D_SpriteSheetFree(hudSheet);
+    if (hudReady) C3D_TexDelete(&hudTex);
+    statusSpritesFree(&sprites);
     C2D_TextBufDelete(textBuf);
     C2D_Fini();
     C3D_Fini();
     cfguExit();
+    if (home) romfsUnmount("home");
+    free(hudBase);
+    free(fontData);
     romfsExit();
     gfxExit();
     return 0;

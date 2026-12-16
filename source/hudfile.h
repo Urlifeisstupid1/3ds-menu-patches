@@ -1,4 +1,4 @@
-// Builds the status bar layout file: apply option patches to hud.bin, then store it as LZ11.
+// Builds the status bar files from the console's own: LZ11, diffs (patches/ctrfmt.py), option patches.
 // Plain C with no 3DS dependencies, so it can be tested on a PC (see patches/test_hudfile.c).
 #pragma once
 #include <stdbool.h>
@@ -20,6 +20,98 @@ static uint8_t *readFile(const char *path, size_t *size)
     fclose(f);
     if (buf) *size = n;
     return buf;
+}
+
+static uint32_t crc32(const uint8_t *data, size_t size)
+{
+    uint32_t crc = 0xFFFFFFFF;
+    for (size_t i = 0; i < size; i++) {
+        crc ^= data[i];
+        for (int k = 0; k < 8; k++) crc = crc >> 1 ^ (0xEDB88320 & -(crc & 1));
+    }
+    return ~crc;
+}
+
+// Decompresses LZ11 (*_LZ.bin). Returns NULL if the data is not valid LZ11.
+static uint8_t *lz11Decompress(const uint8_t *in, size_t inSize, size_t *outSize)
+{
+    if (inSize < 4 || in[0] != 0x11) return NULL;
+    size_t size = in[1] | in[2] << 8 | in[3] << 16, i = 4, o = 0;
+    if (!size) {
+        if (inSize < 8) return NULL;
+        size = in[4] | in[5] << 8 | in[6] << 16 | (size_t)in[7] << 24;
+        i = 8;
+    }
+    uint8_t *out = malloc(size ? size : 1);
+    if (!out) return NULL;
+    while (o < size) {
+        if (i >= inSize) goto bad;
+        uint8_t flags = in[i++];
+        for (int b = 0; b < 8 && o < size; b++) {
+            if (!(flags & 0x80 >> b)) {
+                if (i >= inSize) goto bad;
+                out[o++] = in[i++];
+                continue;
+            }
+            if (i + 2 > inSize) goto bad;
+            size_t n, disp, t = in[i] >> 4;
+            if (t == 0) {
+                if (i + 3 > inSize) goto bad;
+                n = ((in[i] & 0xF) << 4 | in[i + 1] >> 4) + 0x11;
+                disp = ((in[i + 1] & 0xF) << 8 | in[i + 2]) + 1;
+                i += 3;
+            } else if (t == 1) {
+                if (i + 4 > inSize) goto bad;
+                n = ((in[i] & 0xF) << 12 | in[i + 1] << 4 | in[i + 2] >> 4) + 0x111;
+                disp = ((in[i + 2] & 0xF) << 8 | in[i + 3]) + 1;
+                i += 4;
+            } else {
+                n = t + 1;
+                disp = ((in[i] & 0xF) << 8 | in[i + 1]) + 1;
+                i += 2;
+            }
+            if (disp > o || n > size - o) goto bad;
+            for (; n; n--, o++) out[o] = out[o - disp];
+        }
+    }
+    *outSize = size;
+    return out;
+bad:
+    free(out);
+    return NULL;
+}
+
+// Rebuilds one of our files from the console's copy with a diff ("MTD1", made by patches/ctrfmt.py).
+// Returns NULL if the source is not the file the diff was made for (another HOME Menu version), or
+// the diff is broken.
+static uint8_t *applyDiff(const uint8_t *src, size_t srcSize, const uint8_t *dif, size_t difSize,
+                          size_t *outSize)
+{
+    uint32_t h[4];
+    if (difSize < 20 || memcmp(dif, "MTD1", 4)) return NULL;
+    memcpy(h, dif + 4, sizeof h);
+    if (h[0] != srcSize || h[1] != crc32(src, srcSize)) return NULL;
+    uint8_t *out = malloc(h[2] ? h[2] : 1);
+    if (!out) return NULL;
+    size_t i = 20, o = 0;
+    while (i + 8 <= difSize) {
+        uint32_t off, len;
+        memcpy(&off, dif + i, 4);
+        memcpy(&len, dif + i + 4, 4);
+        i += 8;
+        const uint8_t *from = off == 0xFFFFFFFF ? dif + i : src + off;
+        if (off == 0xFFFFFFFF ? len > difSize - i : off > srcSize || len > srcSize - off) break;
+        if (len > h[2] - o) break;
+        memcpy(out + o, from, len);
+        o += len;
+        if (off == 0xFFFFFFFF) i += len;
+    }
+    if (i != difSize || o != h[2] || crc32(out, o) != h[3]) {
+        free(out);
+        return NULL;
+    }
+    *outSize = o;
+    return out;
 }
 
 // Applies a patch list ([u32 offset][u32 length][bytes] ...). Rejects patches outside the data.

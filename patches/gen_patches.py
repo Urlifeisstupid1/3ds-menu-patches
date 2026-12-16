@@ -4,21 +4,22 @@
   code/<tweak>.ips      IPS records for one code tweak (no PATCH/EOF), at a fixed address, so the
                         app can join any selection into one code.ips
   exheader.bin          one exheader for every selection (mcu::HWC added, .text covers all slots)
-  hud.bin               status bar layout archive, uncompressed (the app applies option patches and
-                        writes it as hud_LZ.bin)
-  hud/<option><n>.pat   byte patches for hud.bin, one per option choice: repeated
+  hud.dif               diff from the console's status bar layout (hud_LZ.bin, uncompressed) to ours;
+                        the app applies it, then the option patches, and writes hud_LZ.bin
+  hud/<option><n>.pat   byte patches for the layout, one per option choice: repeated
                         [u32 offset][u32 length][bytes]; choices of different options never overlap
-  font.bcfnt            status bar font with % added, and "p" (for am/pm)
-  msbt/<lang>/d<date>z<zero>a<ampm>.bin
-                        status bar texts per language and option, LZ11-compressed
+  font.dif              diff from the console's status bar font to ours: R-YaTian's (with %), plus "p"
+  msbt/<lang>/d<date>z<zero>a<ampm>.dif
+                        diffs from the console's status bar texts, per language and option
 
-Usage: gen_patches.py [HOME Menu romfs dir]
-The romfs dir (from your own console) is needed to (re)build the msbt files; without it they are kept.
+The app reads the originals from the console's own HOME Menu, so it ships none of Nintendo's files
+except the exheader. Diffs are in ctrfmt.py's format; patches/fork/ holds R-YaTian's changes as diffs.
+
+Usage: gen_patches.py <HOME Menu romfs dir>   (from a dump of your own console)
 armips must be on PATH. Patch helpers come from nowrep's createips.py and its forks.
 """
 import os, re, shutil, struct, subprocess, sys
-from ctrfmt import (lz11_compress, lz11_decompress, darc_files, msbt_read, msbt_write, bclim_pixels,
-                    bcfnt_glyphs)
+from ctrfmt import diff_make, diff_apply, lz11_decompress, darc_files, msbt_read, msbt_write
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 os.chdir(HERE)  # the .s files include "src/..." relative to here
@@ -177,8 +178,9 @@ def build_hud_options(hud):
         write_pat(f"ampm{ampm}", hud, h)
 
 
-def build_hud():
-    hud = bytearray(lz11_decompress(open("fork/hud_LZ.bin", "rb").read()))  # R-YaTian's layout for battery %
+def build_hud(romfs):
+    original = lz11_decompress(open(os.path.join(romfs, "hud_LZ.bin"), "rb").read())
+    hud = bytearray(diff_apply(original, open("fork/hud.dif", "rb").read()))  # R-YaTian's layout for battery %
     panes = blyt_panes(hud)
     # Gap fix: the fork moved the date so its box ends exactly where the hours start ("(Sun)23:29").
     # The clock can only move 2 px right: "29  90%" / "29 100%" then end at x=164 / 168, where the battery
@@ -186,18 +188,18 @@ def build_hud():
     for name, dx in (("T_TimeL_00", 2), ("T_TimeC_00", 2), ("T_TimeR_00", 2), ("T_Date_00", -3)):
         x, = struct.unpack_from("<f", hud, panes[name] + 0x24)
         struct.pack_into("<f", hud, panes[name] + 0x24, x + dx)
-    open(f"{OUT}/hud.bin", "wb").write(hud)
+    open(f"{OUT}/hud.dif", "wb").write(diff_make(original, hud))
     build_hud_options(bytes(hud))
-    font = build_font()
-    open(f"{OUT}/font.bcfnt", "wb").write(font)
-    build_preview(bytes(hud), font)
+    original = open(os.path.join(romfs, "font", "Hud_JP.bcfnt"), "rb").read()
+    font = build_font(diff_apply(original, open("fork/font.dif", "rb").read()))
+    open(f"{OUT}/font.dif", "wb").write(diff_make(original, font))
 
 
-def build_font():
+def build_font(fork):
     """R-YaTian's font (with %), plus "p" for am/pm: the font has no Latin p, but the Cyrillic р (U+0440)
     looks the same, so p is mapped to that glyph. p falls in the first CMAP block (a glyph table for
     % to x, with 0xFFFF for missing), and the 3DS stops there, so the entry is set in that table."""
-    f = bytearray(open("fork/font/Hud_JP.bcfnt", "rb").read())
+    f = bytearray(fork)
     table = f.find(b"CMAP")
     _, lo, hi, method = struct.unpack_from("<IHHH", f, table + 4)
     assert method == 1 and lo <= ord("p") <= hi
@@ -212,118 +214,6 @@ def build_font():
     assert advance(cyr) + advance(m) == AMPM_WIDTH
     struct.pack_into("<H", f, entry, cyr)
     return bytes(f)
-
-
-# --- status bar preview for the app ---------------------------------------------------------------
-
-def build_preview(hud, font):
-    """Sprites for the app's status bar preview, made from the same files it installs: every
-    character of the status bar font, and the icons as the layout puts them together (mirrored
-    halves, the layout's colours). Writes ../gfx/statusbar.t3s (+ PNGs) and ../source/statusbar.h."""
-    from PIL import Image, ImageFilter
-    gfx = os.path.join(HERE, "../gfx/statusbar")
-    shutil.rmtree(gfx, ignore_errors=True)
-    os.makedirs(gfx)
-    files = darc_files(hud)
-
-    def la(name):  # a texture as an RGBA image: L to grey, A to alpha
-        rows = bclim_pixels(hud[slice(*(lambda o, n: (o, o + n))(*files[f"./timg/{name}.bclim"]))])
-        im = Image.new("RGBA", (len(rows[0]), len(rows)))
-        im.putdata([(l, l, l, a) for row in rows for l, a in row])
-        return im
-
-    def mask(name):
-        return la(name).getchannel("A")
-
-    def mirror_x(im):  # the texture holds the left half; the pane mirrors it
-        out = Image.new(im.mode, (im.width * 2, im.height))
-        out.paste(im, (0, 0)); out.paste(im.transpose(Image.FLIP_LEFT_RIGHT), (im.width, 0))
-        return out
-
-    def mirror_y(im):
-        out = Image.new(im.mode, (im.width, im.height * 2))
-        out.paste(im, (0, 0)); out.paste(im.transpose(Image.FLIP_TOP_BOTTOM), (0, im.height))
-        return out
-
-    def tint(m, color, edge=None):  # one colour through a mask, with a 1 px edge around it
-        out = Image.new("RGBA", m.size)
-        if edge:
-            out.paste(Image.new("RGBA", m.size, edge), (0, 0), m.filter(ImageFilter.MaxFilter(3)))
-        out.paste(Image.new("RGBA", m.size, color), (0, 0), m)
-        return out
-
-    sprites = []
-    def add(name, im):
-        im.save(f"{gfx}/{name}.png"); sprites.append(name)
-
-    # Signal: symbol (6x16, the middle of an 8 px texture) and 0 to 3 bars, blue with a white edge.
-    bars = mask("HudNetAtnR_10")
-    cols = [x for x in range(bars.width) if any(bars.getpixel((x, y)) for y in range(bars.height))]
-    ends = [x + 1 for x in cols if x + 1 not in cols]                  # right edge of each bar
-    assert len(ends) == 3, ends
-    for n in range(4):
-        m = Image.new("L", (25, 18))
-        m.paste(mask("HudNetAtnL_10").crop((1, 0, 7, 16)), (1, 1))
-        m.paste(bars.crop((0, 0, ends[n - 1] if n else 0, 16)), (7, 1))
-        add(f"signal{n}", tint(m, (0x28, 0xB4, 0xF0, 255), (255, 255, 255, 255)))  # drawn at (0, 1)
-    # Mode pill: white rim, then the blue pill shaded like its texture, top to bottom.
-    from PIL import ImageDraw
-    pill = Image.new("RGBA", (95, 18))
-    d = ImageDraw.Draw(pill)
-    d.rounded_rectangle((0, 0, 94, 17), 8, fill=(255, 255, 255, 200))
-    shade = [l for l, a in (r[0] for r in bclim_pixels(hud[files["./timg/HudNetModeL_00.bclim"][0]:]))]
-    body = Image.new("L", (93, 16)); ImageDraw.Draw(body).rounded_rectangle((0, 0, 92, 15), 7, fill=255)
-    grad = Image.new("RGBA", (93, 16))
-    grad.putdata([tuple(int(c * (0.75 + 0.25 * shade[y] / 255)) for c in (0x51, 0xBB, 0xED)) + (255,)
-                  for y in range(16) for _ in range(93)])
-    pill.paste(grad, (1, 1), body)
-    add("pill", pill)                                                              # drawn at (24, 1)
-    # Steps and Play Coins: 20x20 from the middle of the mirrored 32x32 texture.
-    add("walk", mirror_x(la("HudWalk_W_00")).crop((6, 6, 26, 26)))
-    coin = mirror_x(la("HudCoin_W_00")).crop((6, 6, 26, 26))
-    gold = [(255, 255, 255), (240, 160, 80)]  # the pane's vertex colours, top to bottom
-    px = coin.load()
-    for y in range(20):
-        for x in range(20):
-            l, _, _, a = px[x, y]
-            base = [k + (255 - k) * l / 255 for k in (0xB4, 0xB4, 0x00)]  # material: dark -> yellow
-            px[x, y] = (*(int(c * (g0 + (g1 - g0) * y / 19) / 255) for c, g0, g1 in zip(base, *gold)), a)
-    add("coin", coin)
-    # Battery: the top half, mirrored down; 0 to 4 bars lit over a dark well (the last bar orange).
-    shell = mirror_y(la("HudBatBase_01")).crop((0, 6, 32, 26))
-    cells = mask("HudBat_02")
-    tiled = Image.new("L", (19, 8)); tiled.paste(cells, (0, 0)); tiled.paste(cells.crop((0, 0, 3, 8)), (16, 0))
-    tiled = tiled.resize((19, 10), Image.NEAREST)
-    for n in range(5):
-        bat = shell.copy()
-        bat.paste(Image.new("RGBA", (19, 10), (0x32, 0x32, 0x32, 255)), (8, 5))
-        lit = tiled.crop((0, 0, round(19 * n / 4), 10))
-        if n:
-            color = (0xF5, 0x7D, 0x41, 255) if n == 1 else (0x23, 0xAA, 0xE6, 255)
-            bat.paste(Image.new("RGBA", lit.size, color), (8, 5), lit)
-        add(f"battery{n}", bat)                                                    # drawn at (368, 0)
-    icons = len(sprites)
-
-    # Characters (ASCII only): the cell image; drawn at pen + left, then the pen moves by advance.
-    glyphs = bcfnt_glyphs(font)
-    table = []
-    for code in sorted(c for c in glyphs if 32 <= c < 128):
-        rows, left, width, advance = glyphs[code]
-        im = Image.new("RGBA", (len(rows[0]), len(rows)))
-        im.putdata([(l, l, l, a) for row in rows for l, a in row])
-        table.append((code, len(sprites), left, advance))
-        add(f"g{code:02x}", im)
-
-    with open(os.path.join(HERE, "../gfx/statusbar.t3s"), "w") as t:
-        t.write("--atlas -f rgba8 -z auto\n" + "".join(f"statusbar/{n}.png\n" for n in sprites))
-    with open(os.path.join(HERE, "../source/statusbar.h"), "w") as h:
-        h.write("// Generated by patches/gen_patches.py: sprites in gfx/statusbar.t3s.\n#pragma once\n\n")
-        h.write("enum { " + ", ".join(f"SB_{n.upper()}" for n in sprites[:icons]) + " };\n\n")
-        h.write("typedef struct { char code; unsigned char sprite; signed char left; unsigned char advance; } "
-                "HudGlyph;\n\nstatic const HudGlyph hudGlyphs[] = {\n")
-        for code, sprite, left, advance in table:
-            h.write(f"    {{ {repr(chr(code)) if chr(code) not in chr(39) + chr(92) else chr(39) + chr(92) + chr(code) + chr(39)}, {sprite}, {left}, {advance} }},\n")
-        h.write("};\n")
 
 
 # --- status bar texts ----------------------------------------------------------------------------
@@ -366,18 +256,17 @@ def build_msbt(romfs):
                     assert msbt_read(out)[:2] == (new_labels, new)
                     if (date, zero, ampm) == (0, 0, 0):
                         assert out == d  # all defaults: the original file
-                    open(f"{OUT}/msbt/{lang}/d{date}z{zero}a{ampm}.bin", "wb").write(lz11_compress(out))
+                    open(f"{OUT}/msbt/{lang}/d{date}z{zero}a{ampm}.dif", "wb").write(diff_make(d, out))
 
 
 if __name__ == "__main__":
-    for item in ("code", "exheader.bin", "hud.bin", "hud", "font.bcfnt", "patches"):
+    if len(sys.argv) != 2:
+        sys.exit(__doc__)
+    for item in ("code", "exheader.bin", "hud.bin", "hud.dif", "hud", "font.bcfnt", "font.dif", "msbt", "patches"):
         p = f"{OUT}/{item}"
         shutil.rmtree(p) if os.path.isdir(p) else os.path.exists(p) and os.remove(p)
     os.makedirs(OUT, exist_ok=True)
     build_code()
-    build_hud()
-    if len(sys.argv) > 1:
-        build_msbt(sys.argv[1])
-    elif not os.path.isdir(f"{OUT}/msbt"):
-        sys.exit("msbt files missing: pass your HOME Menu romfs dir")
+    build_hud(sys.argv[1])
+    build_msbt(sys.argv[1])
     print("written to", os.path.abspath(OUT))

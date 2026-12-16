@@ -54,36 +54,42 @@ Turning everything off and saving removes the patch.
 ## How it works
 
 Luma applies a `code.ips` and replacement romfs files from `sd:/luma/titles/0004003000009802/` when the
-HOME Menu starts. When you save, the app builds them from what it carries in its own `romfs/`:
+HOME Menu starts. The app carries none of the HOME Menu's own files (except its exheader): when you save,
+it reads them from your console's HOME Menu and applies the changes it carries in its own `romfs/`:
 
 - `code.ips`: joins the pieces in `romfs/code/` for the code tweaks you picked (each has its own fixed place
   in the HOME Menu's free space, so any combination works), plus `exheader.bin`
-- `romfs/hud_LZ.bin` (status bar layout): `romfs/hud.bin` with the patches from `romfs/hud/` for your choices
-- `romfs/message_hud/<language>/hud_msbt_LZ.bin` (status bar texts): picked from `romfs/msbt/`
-- `romfs/font/Hud_JP.bcfnt`: the status bar font with `%`
+- `romfs/hud_LZ.bin` (status bar layout): the console's, with `romfs/hud.dif`, then the patches from
+  `romfs/hud/` for your choices
+- `romfs/message_hud/<language>/hud_msbt_LZ.bin` (status bar texts): the console's, with the diff from
+  `romfs/msbt/` for your choices
+- `romfs/font/Hud_JP.bcfnt`: the console's status bar font with `romfs/font.dif` (R-YaTian's font with `%`)
+
+The status bar preview at the top of the app is drawn from the same layout textures and font, read from the
+console at start. A diff checks the file it is applied to, so a different HOME Menu version is refused.
 
 Settings are kept in `sd:/3ds/menu-tweaks.cfg`.
 
 ## Building
 
-Needs [armips](https://github.com/Kingcom/armips) on PATH, Python 3 with Pillow, and devkitARM (with citro2d)
+Needs [armips](https://github.com/Kingcom/armips) on PATH, Python 3, and devkitARM (with citro2d)
 (or Docker with the `devkitpro/devkitarm` image). The CIA also needs
 [makerom](https://github.com/3DSGuy/Project_CTR) and [bannertool](https://github.com/diasurgical/bannertool) on PATH.
 
-    python3 patches/gen_patches.py [romfs dir]         # regenerate romfs/ (romfs dir of your HOME Menu dump
-                                                       #   is needed to rebuild the language files)
+    python3 patches/gen_patches.py <romfs dir>         # regenerate romfs/ from the romfs of your own
+                                                       #   HOME Menu dump (EU 11.17)
     python3 patches/check_patches.py <dumped .code>    # optional: check code tweaks against a HOME Menu dump
     make                                               # or: docker run --rm -v "$PWD":/w -w /w devkitpro/devkitarm make
     make cia                                           # after make; builds menu-tweaks.cia
-    python3 meta/make_art.py                           # optional: redraw icon, banner and banner sound
+    python3 meta/make_art.py                           # optional: redraw icon, banner and banner sound (Pillow)
 
 | Path | What it is |
 |------|------------|
-| `source/` | the app (`hudfile.h`: patching and writing the layout file) |
+| `source/` | the app (`hudfile.h`: LZ11, diffs and patches; `statusbar.h`: the preview's pictures) |
 | `patches/src/` | ARM assembly for each code tweak |
-| `patches/fork/` | R-YaTian's status bar layout and `%` font, the starting point |
+| `patches/fork/` | R-YaTian's status bar layout and `%` font, as diffs from the HOME Menu's |
 | `patches/gen_patches.py` | builds `romfs/` |
-| `patches/ctrfmt.py` | LZ11, DARC and MSBT helpers |
+| `patches/ctrfmt.py` | LZ11, DARC, MSBT and diff helpers |
 | `patches/check_patches.py`, `patches/test_hudfile.c` | checks |
 | `patches/extheader_E.bin` | EU HOME Menu exheader |
 | `romfs/` | generated files bundled into the app |

@@ -1,14 +1,24 @@
-// PC test for source/hudfile.h: builds hud_LZ.bin for the given patches, like the app does.
-// gcc -I source -o test_hudfile patches/test_hudfile.c && ./test_hudfile out.bin romfs/hud.bin romfs/hud/a.pat ...
+// PC test for source/hudfile.h: builds hud_LZ.bin from the console's original, like the app does.
+// gcc -I source -o test_hudfile patches/test_hudfile.c
+// ./test_hudfile out.bin <dump>/romfs/hud_LZ.bin romfs/hud.dif romfs/hud/a.pat ...
 #include "hudfile.h"
 
 int main(int argc, char **argv)
 {
-    if (argc < 3) return 2;
-    size_t size, ps;
-    uint8_t *hud = readFile(argv[2], &size);
-    if (!hud) return 1;
-    for (int i = 3; i < argc; i++) {
+    if (argc < 4) return 2;
+    size_t lzSize, origSize, difSize, size, ps;
+    uint8_t *lz = readFile(argv[2], &lzSize), *dif = readFile(argv[3], &difSize);
+    uint8_t *orig = lz ? lz11Decompress(lz, lzSize, &origSize) : NULL;
+    uint8_t *hud = orig && dif ? applyDiff(orig, origSize, dif, difSize, &size) : NULL;
+    if (!hud) { fprintf(stderr, "could not rebuild the layout\n"); return 1; }
+    // a diff for another file, a damaged diff and damaged LZ11 must be refused
+    orig[0] ^= 1;
+    if (applyDiff(orig, origSize, dif, difSize, &ps)) { fprintf(stderr, "wrong source accepted\n"); return 1; }
+    orig[0] ^= 1;
+    dif[difSize - 1] ^= 1;
+    if (applyDiff(orig, origSize, dif, difSize, &ps)) { fprintf(stderr, "damaged diff accepted\n"); return 1; }
+    if (lz11Decompress(lz, lzSize / 2, &ps)) { fprintf(stderr, "cut LZ11 accepted\n"); return 1; }
+    for (int i = 4; i < argc; i++) {
         uint8_t *pat = readFile(argv[i], &ps);
         if (!pat || !applyPatch(hud, size, pat, ps)) { fprintf(stderr, "bad patch %s\n", argv[i]); return 1; }
         free(pat);
