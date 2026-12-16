@@ -66,7 +66,7 @@ Settings are kept in `sd:/3ds/menu-tweaks.cfg`.
 
 ## Building
 
-Needs [armips](https://github.com/Kingcom/armips) on PATH, Python 3 and devkitARM
+Needs [armips](https://github.com/Kingcom/armips) on PATH, Python 3 with Pillow, and devkitARM (with citro2d)
 (or Docker with the `devkitpro/devkitarm` image). The CIA also needs
 [makerom](https://github.com/3DSGuy/Project_CTR) and [bannertool](https://github.com/diasurgical/bannertool) on PATH.
 
@@ -112,3 +112,4 @@ Please don't upload these files publicly: they're Nintendo's code. Send them pri
 - nowrep (original battery patches)
 - LittleFIve233, Trademarked69, James-Makoto
 - R-YaTian (battery % next to the clock, `%` font)
+- ankushKun's [3dsDL](https://github.com/ankushKun/3dsDL), whose system-software look the app's screens follow

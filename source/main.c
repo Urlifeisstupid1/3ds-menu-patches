@@ -1,6 +1,10 @@
 // Menu Tweaks: pick HOME Menu tweaks, then build and install the matching Luma patch files.
 #include <3ds.h>
 #include <citro2d.h>
+#include <math.h>
+#include <stdlib.h>
+#include "statusbar.h"
+#include "statusbar_t3x.h"
 #include <dirent.h>
 #include <stdio.h>
 #include <string.h>
@@ -172,133 +176,331 @@ static bool install(void)
 }
 
 static const char *help[NUM_OPTIONS] = {
-    [OPT_PERCENT]  = "Shows the battery level next to the clock.",
+    [OPT_PERCENT]  = "The battery level next to the clock.",
     [OPT_ICON]     = "Each bar of the battery icon stands for 25%.",
     [OPT_CLOCK]    = "am/pm needs a Date setting other than Default, to make room.",
-    [OPT_ZERO]     = "Leading zero on the hour: 09:07 or 9:07.",
+    [OPT_ZERO]     = "A leading zero on the hour: 09:07 or 9:07.",
     [OPT_DATE]     = "How much of the date to show.",
-    [OPT_WALKCOIN] = "Which counter the status bar shows: steps, Play Coins or both.",
+    [OPT_WALKCOIN] = "Which counter to show: steps, Play Coins or both in turn.",
     [OPT_SPEED]    = "How often steps and Play Coins take turns.",
 };
 
-// --- drawing (citro2d), in the style of the console's system software ---------------------------
+// --- Drawing ---------------------------------------------------------------------------------------
+// The look follows the console's system software (as 3dsDL does): khaki screens, cream buttons, a
+// green focus ring and grey tabs. Sizes are in screen pixels.
 
-#define RGB(r, g, b) C2D_Color32(r, g, b, 255)
-#define C_BG      RGB(250, 245, 214)
-#define C_PANEL   RGB(234, 227, 190)
-#define C_BUTTON  RGB(255, 255, 250)
-#define C_EDGE    RGB(196, 190, 168)
-#define C_SHADOW  RGB(214, 208, 180)
-#define C_TEXT    RGB(72, 72, 72)
-#define C_DIM     RGB(140, 136, 120)
-#define C_SELECT  RGB(76, 214, 112)
-#define C_PILL    RGB(88, 152, 196)
-#define C_ON      RGB(52, 160, 84)
-#define C_BAR     RGB(110, 110, 110)
-#define C_TAB     RGB(84, 84, 84)
-#define C_WHITE   RGB(255, 255, 255)
-#define C_ERROR   RGB(206, 64, 64)
+#define RGBA(v, a) C2D_Color32(((v) >> 16) & 0xff, ((v) >> 8) & 0xff, (v) & 0xff, a)
+#define RGB(v)     RGBA(v, 0xff)
+#define TEXT_BOOST 1.4f  // the scales below are for the system font at this boost
+#define T_TITLE 0.78f
+#define T_TAB   0.6f
+#define T_SMALL 0.54f
+#define T_ROW   0.52f
+#define T_TAG   0.4f
+
+enum { TOP_LEFT = 1, TOP_RIGHT = 2, BOTTOM_LEFT = 4, BOTTOM_RIGHT = 8, ALL = 15 };
+typedef struct { float at; u32 color; } Stop;
 
 static C2D_TextBuf textBuf;
+static C2D_SpriteSheet hudSheet;
+static float fontLine = 30;  // the system font's line feed at scale 1, set at start
 
-static void rrect(float x, float y, float w, float h, float r, u32 c)
+static u32 mix(u32 a, u32 b, float t)
 {
-    C2D_DrawRectSolid(x + r, y, 0, w - 2 * r, h, c);
-    C2D_DrawRectSolid(x, y + r, 0, w, h - 2 * r, c);
-    C2D_DrawCircleSolid(x + r, y + r, 0, r, c);
-    C2D_DrawCircleSolid(x + w - r, y + r, 0, r, c);
-    C2D_DrawCircleSolid(x + r, y + h - r, 0, r, c);
-    C2D_DrawCircleSolid(x + w - r, y + h - r, 0, r, c);
+    u32 out = 0;
+    for (int shift = 0; shift < 32; shift += 8) {
+        float ca = (a >> shift) & 0xff, cb = (b >> shift) & 0xff;
+        out |= (u32)(ca + (cb - ca) * t + 0.5f) << shift;
+    }
+    return out;
 }
 
-// A raised button: shadow, edge, face; a green ring when selected.
-static void button(float x, float y, float w, float h, bool selected)
+static u32 alpha(u32 c, float a) { return (c & 0x00ffffff) | (u32)(((c >> 24) & 0xff) * a) << 24; }
+
+static u32 colorAt(const Stop *stops, int n, float t)
 {
-    rrect(x, y + 2, w, h, 6, C_SHADOW);
-    if (selected) rrect(x - 2, y - 2, w + 4, h + 4, 8, C_SELECT);
-    rrect(x, y, w, h, 6, C_EDGE);
-    rrect(x + 1, y + 1, w - 2, h - 2, 5, C_BUTTON);
+    if (t <= stops[0].at) return stops[0].color;
+    for (int i = 1; i < n; i++)
+        if (t <= stops[i].at) return mix(stops[i - 1].color, stops[i].color, (t - stops[i - 1].at) / (stops[i].at - stops[i - 1].at));
+    return stops[n - 1].color;
 }
 
-// flags: 0 (left), C2D_AlignCenter (x is the centre) or C2D_AlignRight (x is the right edge).
-static void text(float x, float y, float scale, u32 color, u32 flags, const char *str)
+// How far a rounded corner cuts into row y (0..h) of a shape h tall with radius r.
+static float cut(float y, float h, float r, bool top, bool bottom)
+{
+    float d = top && y < r ? r - y : bottom && y > h - r ? y - (h - r) : 0;
+    return d > 0 ? r - sqrtf(r * r - d * d) : 0;
+}
+
+// One row of a shape, its two ends drawn partly see-through for smooth edges.
+static void span(float x0, float x1, float y, float h, u32 c)
+{
+    float l = ceilf(x0), r = floorf(x1);
+    if (r > l) C2D_DrawRectSolid(l, y, 0, r - l, h, c);
+    if (l - x0 > 0.01f) C2D_DrawRectSolid(l - 1, y, 0, 1, h, alpha(c, l - x0));
+    if (x1 - r > 0.01f) C2D_DrawRectSolid(r, y, 0, 1, h, alpha(c, x1 - r));
+}
+
+// A rounded rectangle filled with a vertical gradient, drawn a pixel row at a time.
+static void fillShape(float x, float y, float w, float h, float r, int corners, const Stop *stops, int n)
+{
+    r = fminf(r, fminf(w, h) / 2);
+    for (float row = 0; row < h; row += 1) {
+        float rh = fminf(1, h - row), mid = row + rh / 2;
+        float l = cut(mid, h, r, corners & TOP_LEFT, corners & BOTTOM_LEFT);
+        float rr = cut(mid, h, r, corners & TOP_RIGHT, corners & BOTTOM_RIGHT);
+        span(x + l, x + w - rr, y + row, rh, colorAt(stops, n, mid / h));
+    }
+}
+
+static void fillRound(float x, float y, float w, float h, float r, int corners, u32 c)
+{
+    Stop s[] = { { 0, c }, { 1, c } };
+    fillShape(x, y, w, h, r, corners, s, 2);
+}
+
+// A rounded outline `width` thick.
+static void strokeRound(float x, float y, float w, float h, float r, float width, u32 c)
+{
+    r = fminf(r, fminf(w, h) / 2);
+    float ir = fmaxf(0, r - width);
+    for (float row = 0; row < h; row += 1) {
+        float rh = fminf(1, h - row), mid = row + rh / 2;
+        float o = cut(mid, h, r, true, true);
+        if (mid < width || mid > h - width) {
+            span(x + o, x + w - o, y + row, rh, c);
+        } else {
+            float i = width + cut(mid - width, h - 2 * width, ir, true, true);
+            span(x + o, x + i, y + row, rh, c);
+            span(x + w - i, x + w - o, y + row, rh, c);
+        }
+    }
+}
+
+static float lineHeight(float scale) { return ceilf(scale * TEXT_BOOST * fontLine); }
+
+static float textWidth(const char *str, float scale)
+{
+    C2D_Text t;
+    float w;
+    C2D_TextParse(&t, textBuf, str);
+    C2D_TextGetDimensions(&t, scale * TEXT_BOOST, scale * TEXT_BOOST, &w, NULL);
+    return w;
+}
+
+// flags: 0 (x is the left), C2D_AlignCenter (the centre) or C2D_AlignRight (the right).
+static void text(const char *str, float x, float y, float scale, u32 color, u32 flags)
 {
     C2D_Text t;
     C2D_TextParse(&t, textBuf, str);
     C2D_TextOptimize(&t);
-    C2D_DrawText(&t, C2D_WithColor | flags, x, y, 0, scale, scale, color);
+    C2D_DrawText(&t, flags | C2D_WithColor, x, y, 0, scale * TEXT_BOOST, scale * TEXT_BOOST, color);
 }
 
-static void dots(float x0, float x1, float y)
+// Text centred on a line of height h at y.
+static void textMid(const char *str, float x, float y, float h, float scale, u32 color, u32 flags)
 {
-    for (float x = x0; x < x1; x += 6) C2D_DrawRectSolid(x, y, 0, 2, 2, C_EDGE);
+    text(str, x, y + (h - lineHeight(scale)) / 2 + 1, scale, color, flags);
 }
 
-// Bottom screen layout, shared by drawing and touch.
-#define ROW_X 12
-#define ROW_W 296
-#define ROW_H 24
-#define ROW_Y(i) (8 + 27 * (i))
-#define VAL_X 166  // value pill: VAL_X..VAL_X+VAL_W; the left half goes back, the right half forward
-#define VAL_W 136
-#define BAR_Y 208
+static float pulse(void) { return 0.5f + 0.5f * sinf(osGetTime() * (2 * M_PI / 1200)); }
 
-// What the status bar will look like (English, at 21:07), so changes can be seen before saving.
-static void preview(char *out, size_t size)
+static void drawFocus(float x, float y, float w, float h, float r)
 {
-    const char *date[] = { "14/12 (Mon)", "14/12", "Mon", "" };
+    const float gap = 2.5f, width = 2.5f, glow = 0.55f + 0.45f * pulse();
+    x -= gap; y -= gap; w += 2 * gap; h += 2 * gap; r += gap;
+    strokeRound(x - 1, y - 1, w + 2, h + 2, r + 1, 1.5f, alpha(RGB(0xA0FAA0), glow * 0.8f));
+    strokeRound(x, y, w, h, r, width, RGB(0x3CDC78));
+    strokeRound(x + width, y + width, w - 2 * width, h - 2 * width, r - width, 1, alpha(RGB(0xA0FAA0), glow * 0.6f));
+}
+
+// A grey tab at the bottom of the bottom screen, with its key ("START" or a button glyph).
+static void drawTab(float x, float w, int corners, const char *label, const char *key, bool glyph)
+{
+    const float y = 209, h = 31;
+    fillRound(x - (corners & TOP_RIGHT ? 0 : 2), y - 2, w + 2, h + 2, 24, corners, RGBA(0x000000, 0x30));
+    fillRound(x, y, w, h, 15.5f, corners, RGB(0xC4C4C4));
+    Stop body[] = { { 0, RGB(0x8A8A8A) }, { 0.12f, RGB(0x7C7C7C) }, { 0.6f, RGB(0x707070) }, { 1, RGB(0x666666) } };
+    fillShape(x, y + 2, w, h - 2, 21, corners, body, 4);
+    float keyW = glyph ? textWidth(key, 0.56f) + 4 : textWidth(key, 0.36f) + 11 + 5;
+    float labelW = textWidth(label, T_TAB);
+    float centre = corners & TOP_LEFT ? x + 6 + (w - 6) / 2 : x + (w - 6) / 2;
+    float kx = roundf(centre - (labelW + keyW) / 2), ly = y + 3.5f, lh = h - 3;
+    if (glyph) {
+        textMid(key, kx, ly, lh, 0.56f, RGB(0xFFFFFF), 0);
+    } else {
+        fillRound(kx, ly + (lh - 15) / 2, keyW - 5, 15, 4, ALL, RGB(0xFFFFFF));
+        textMid(key, kx + (keyW - 5) / 2, ly + (lh - 15) / 2 - 0.5f, 15, 0.36f, RGB(0x6C6C6C), C2D_AlignCenter);
+    }
+    textMid(label, kx + keyW, ly, lh, T_TAB, RGB(0xFFFFFF), 0);
+}
+
+// Only draw inside this box of the bottom screen (it is turned sideways in memory).
+static void clip(float x, float y, float w, float h)
+{
+    C2D_Flush();
+    C3D_SetScissor(GPU_SCISSOR_NORMAL, 240 - (y + h), 320 - (x + w), 240 - y, 320 - x);
+}
+
+static void unclip(void)
+{
+    C2D_Flush();
+    C3D_SetScissor(GPU_SCISSOR_DISABLE, 0, 0, 0, 0);
+}
+
+// --- The status bar preview, made from the HOME Menu's own font and icons --------------------------
+
+#define HUD_SCALE (16.0f / 17)  // the layout's 16 px text from the 17 px font
+
+static const HudGlyph *hudGlyph(char c)
+{
+    for (size_t i = 0; i < sizeof hudGlyphs / sizeof *hudGlyphs; i++)
+        if (hudGlyphs[i].code == c) return &hudGlyphs[i];
+    return NULL;
+}
+
+static float hudWidth(const char *s)
+{
+    float w = 0;
+    for (; *s; s++) {
+        const HudGlyph *g = hudGlyph(*s);
+        if (g) w += g->advance * HUD_SCALE;
+    }
+    return w;
+}
+
+// Status bar text in a box from x0 to x1: align 0 left, 1 centre, 2 right; the box is 20 px tall at y.
+static void hudText(const char *s, float x0, float x1, float y, int align)
+{
+    float x = align == 0 ? x0 : align == 1 ? (x0 + x1 - hudWidth(s)) / 2 : x1 - hudWidth(s);
+    for (; *s; s++) {
+        const HudGlyph *g = hudGlyph(*s);
+        if (!g) continue;
+        C2D_DrawImageAt(C2D_SpriteSheetGetImage(hudSheet, g->sprite), roundf(x + g->left * HUD_SCALE), y + 2, 0,
+                        NULL, HUD_SCALE, HUD_SCALE);
+        x += g->advance * HUD_SCALE;
+    }
+}
+
+static void hudImage(int sprite, float x, float y)
+{
+    C2D_DrawImageAt(C2D_SpriteSheetGetImage(hudSheet, sprite), x, y, 0, NULL, 1, 1);
+}
+
+// Where the HOME Menu puts each part, as installed (x from the layout + 200). Shown on the khaki
+// top screen the way 3dsDL shows its own status bar.
+static void drawStatusBar(void)
+{
+    static const char *dates[] = { "14/12 (Mon)", "14/12", "Mon", "" };
+    bool ampm = values[OPT_CLOCK] == 2;
+    float dx = ampm ? -20 : 0;  // am/pm moves the clock and date left (patches/gen_patches.py)
+    char minutes[16];
+    snprintf(minutes, sizeof minutes, "07%s%s", ampm ? "pm" : "", values[OPT_PERCENT] ? "  82%" : "");
     const char *hour = values[OPT_CLOCK] == 0 ? "21" : values[OPT_ZERO] == 2 ? "9" : "09";
-    snprintf(out, size, "%s  %s:07%s%s", date[values[OPT_DATE]], hour,
-             values[OPT_CLOCK] == 2 ? "pm" : "", values[OPT_PERCENT] ? "  82%" : "");
+
+    hudImage(SB_SIGNAL, 0, 1);
+    hudImage(SB_PILL, 24, 1);
+    textMid("Internet", 71.5f, 1, 18, 0.4f, RGB(0xFFFFFF), C2D_AlignCenter);  // the system font, as there
+    if (values[OPT_WALKCOIN] != 3) {
+        bool coins = values[OPT_WALKCOIN] == 2;
+        hudImage(coins ? SB_COIN : SB_WALK, 120, 0);
+        hudText(coins ? "10" : "348", 139, 189, 0, 0);
+    }
+    hudText(dates[values[OPT_DATE]], 181 + dx, 273 + dx, 0, 2);
+    hudText(hour, 278 + dx, 298 + dx, 0, 1);
+    hudText(":", 296 + dx, 303 + dx, 0, 1);
+    hudText(minutes, 305 + dx, 368, 0, 0);
+    hudImage(SB_BATTERY, 368, 0);
+}
+
+// --- Screens ---------------------------------------------------------------------------------------
+
+// Bottom screen list, as 3dsDL's lists: a recess with rows 25 px tall every 31 px.
+#define LIST_X 8
+#define LIST_W 304
+#define LIST_BOTTOM 204
+#define ROW_H 25
+#define PITCH 31
+#define ROW_X 15
+#define ROW_W 276
+static float listTop, scroll;
+
+static float rowY(int i) { return listTop + 4 + 2 + i * PITCH - scroll; }
+static float viewH(void) { return LIST_BOTTOM - listTop - 8; }
+static float maxScroll(void) { return fmaxf(0, 2 + NUM_OPTIONS * PITCH - (PITCH - ROW_H) + 2 - viewH()); }
+
+static void drawTop(int cursor, const char *status, u32 statusColor)
+{
+    C2D_DrawRectangle(0, 0, 0, 400, 240, RGB(0xF2EBB2), RGB(0xF2EBB2), RGB(0xF2E9A3), RGB(0xF2E9A3));
+    drawStatusBar();
+    textMid("Menu Tweaks", 200, 37 - lineHeight(T_TITLE) / 2, lineHeight(T_TITLE), T_TITLE, RGB(0x1C93C2), C2D_AlignCenter);
+    for (float x = 18; x <= 382; x += 8) C2D_DrawCircleSolid(x, 57, 0, 1.4f, RGB(0xB0A66E));
+
+    // The panel: what is selected, as tag rows, and what it does.
+    const float px = 17, py = 69, pw = 366, ph = 136;
+    fillRound(px, py, pw, ph, 5, ALL, RGB(0xDCD49A));
+    const char *tags[] = { "Option", "Setting" };
+    const char *facts[] = { options[cursor].name, options[cursor].choices[values[cursor]] };
+    float tagW = 76, y = py + 18;
+    for (int i = 0; i < 2; i++, y += 26) {
+        fillRound(px + 18, y, tagW, 20, 5, ALL, RGB(0x609CB4));
+        textMid(tags[i], px + 18 + tagW / 2, y, 20, T_TAG, RGB(0xFFFFFF), C2D_AlignCenter);
+        textMid(facts[i], px + 18 + tagW + 10, y, 20, T_SMALL, RGB(0x615A4B), 0);
+    }
+    C2D_Text t;
+    C2D_TextParse(&t, textBuf, help[cursor]);
+    C2D_TextOptimize(&t);
+    C2D_DrawText(&t, C2D_WithColor | C2D_WordWrap, px + 18, y + 6, 0, T_SMALL * TEXT_BOOST, T_SMALL * TEXT_BOOST,
+                 RGB(0x8C8466), pw - 36);
+    text(status, 383, 212, T_SMALL, statusColor, C2D_AlignRight);
+}
+
+static void drawBottom(int cursor)
+{
+    C2D_DrawRectangle(0, 0, 0, 320, 240, RGB(0xF1E9A3), RGB(0xF1E9A3), RGB(0xF0E694), RGB(0xF0E694));
+    textMid("Status bar", 160, 2, lineHeight(T_SMALL), T_SMALL, RGB(0x63593F), C2D_AlignCenter);
+    Stop recess[] = { { 0, RGB(0xC9C08A) }, { 0.04f, RGB(0xD9D3A0) }, { 1, RGB(0xD9D3A0) } };
+    fillShape(LIST_X, listTop, LIST_W, LIST_BOTTOM - listTop, 8, ALL, recess, 3);
+
+    clip(LIST_X, listTop + 4, LIST_W, viewH());
+    for (int i = 0; i < NUM_OPTIONS; i++) {
+        float y = rowY(i);
+        Stop edge[] = { { 0, RGB(0xC3BA92) }, { 1, RGB(0xA69C6E) } };
+        Stop face[] = { { 0, RGB(0xFEFCF4) }, { 1, RGB(0xEEEBDF) } };
+        fillShape(ROW_X - 1, y - 1, ROW_W + 2, ROW_H + 2.5f, 9, ALL, edge, 2);
+        fillShape(ROW_X, y, ROW_W, ROW_H, 8, ALL, face, 2);
+        textMid(options[i].name, ROW_X + 9, y, ROW_H, T_ROW, RGB(0x615A4B), 0);
+        // The value in the right half: tap its left side to go back, its right side to go on.
+        float vx = ROW_X + ROW_W / 2, vw = ROW_W / 2 - 6;
+        textMid("<", vx, y, ROW_H, T_ROW, RGB(0xB1A96D), 0);
+        textMid(">", vx + vw, y, ROW_H, T_ROW, RGB(0xB1A96D), C2D_AlignRight);
+        textMid(options[i].choices[values[i]], vx + vw / 2, y, ROW_H, T_ROW,
+                values[i] ? RGB(0x1C93C2) : RGB(0x8C8466), C2D_AlignCenter);
+        if (i == cursor) drawFocus(ROW_X, y, ROW_W, ROW_H, 8);
+    }
+    unclip();
+
+    // Scroll bar: a track and a thumb, as the system lists have.
+    float track = viewH() - 8, content = track + maxScroll();
+    float thumbH = fmaxf(16, track * track / content), thumbY = listTop + 8 + (track - thumbH) * scroll / fmaxf(1, maxScroll());
+    C2D_DrawRectSolid(300, listTop + 8, 0, 2, track, RGB(0xA79D70));
+    fillRound(296, thumbY - 1, 10, thumbH + 2, 5, ALL, RGB(0x9A916A));
+    fillRound(297, thumbY, 8, thumbH, 4, ALL, RGB(0xFBF9F0));
+
+    drawTab(0, 126, TOP_RIGHT, "Quit", "START", false);
+    drawTab(170, 150, TOP_LEFT, "Save & restart", "\xEE\x80\x82", true);  // U+E002: the X button
 }
 
 static void draw(C3D_RenderTarget *top, C3D_RenderTarget *bottom, int cursor, const char *status, u32 statusColor)
 {
-    char bar[48];
-    preview(bar, sizeof bar);
     C2D_TextBufClear(textBuf);
     C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
-
-    C2D_TargetClear(top, C_BG);
+    C2D_TargetClear(top, RGB(0xF2EBB2));
     C2D_SceneBegin(top);
-    text(200, 10, 0.9f, C_TEXT, C2D_AlignCenter, "Menu Tweaks");
-    text(200, 38, 0.5f, C_DIM, C2D_AlignCenter, "HOME Menu status bar  -  Europe, 11.17");
-    dots(24, 378, 62);
-    rrect(20, 74, 360, 60, 8, C_PANEL);
-    text(36, 80, 0.5f, C_DIM, 0, "Status bar preview");
-    rrect(36, 100, 328, 24, 4, RGB(150, 150, 150));
-    text(357, 103, 0.6f, RGB(40, 40, 40), C2D_AlignRight, bar);  // shadow, like the real bar's outline
-    text(356, 102, 0.6f, C_WHITE, C2D_AlignRight, bar);
-    rrect(20, 142, 360, 66, 8, C_PANEL);
-    rrect(32, 150, 118, 20, 5, C_PILL);
-    text(91, 152, 0.5f, C_WHITE, C2D_AlignCenter, options[cursor].name);
-    C2D_Text t;
-    C2D_TextParse(&t, textBuf, help[cursor]);
-    C2D_TextOptimize(&t);
-    C2D_DrawText(&t, C2D_WithColor | C2D_WordWrap, 34, 176, 0, 0.5f, 0.5f, C_TEXT, 336.0f);
-    text(380, 216, 0.55f, statusColor, C2D_AlignRight, status);
-
-    C2D_TargetClear(bottom, C_BG);
+    drawTop(cursor, status, statusColor);
+    C2D_TargetClear(bottom, RGB(0xF1E9A3));
     C2D_SceneBegin(bottom);
-    for (int i = 0; i < NUM_OPTIONS; i++) {
-        float y = ROW_Y(i);
-        button(ROW_X, y, ROW_W, ROW_H, i == cursor);
-        text(ROW_X + 10, y + 4, 0.55f, C_TEXT, 0, options[i].name);
-        rrect(VAL_X, y + 3, VAL_W, ROW_H - 6, 5, values[i] ? C_ON : C_PILL);
-        text(VAL_X + 8, y + 4, 0.55f, C_WHITE, 0, "<");
-        text(VAL_X + VAL_W - 8, y + 4, 0.55f, C_WHITE, C2D_AlignRight, ">");
-        text(VAL_X + VAL_W / 2, y + 5, 0.5f, C_WHITE, C2D_AlignCenter, options[i].choices[values[i]]);
-    }
-    C2D_DrawRectSolid(0, BAR_Y + 6, 0, 320, 240 - BAR_Y - 6, C_BAR);
-    rrect(0, BAR_Y, 130, 40, 10, C_TAB);
-    rrect(140, BAR_Y, 180, 40, 10, C_TAB);
-    rrect(14, BAR_Y + 9, 40, 14, 4, C_WHITE);
-    text(34, BAR_Y + 9, 0.4f, C_TAB, C2D_AlignCenter, "START");
-    text(62, BAR_Y + 6, 0.65f, C_WHITE, 0, "Quit");
-    C2D_DrawCircleSolid(162, BAR_Y + 16, 0, 8, C_WHITE);
-    text(162, BAR_Y + 9, 0.45f, C_TAB, C2D_AlignCenter, "X");
-    text(176, BAR_Y + 6, 0.65f, C_WHITE, 0, "Save & restart");
-
+    drawBottom(cursor);
     C3D_FrameEnd(0);
 }
 
@@ -307,15 +509,26 @@ static void change(int i, int step)
     values[i] = (values[i] + step + options[i].count) % options[i].count;
 }
 
+// Scrolls so row i is in view.
+static void reveal(int i)
+{
+    float top = rowY(i) + scroll - (listTop + 4), bottom = top + ROW_H + 4;
+    if (top - 4 < scroll) scroll = fmaxf(0, top - 4);
+    if (bottom > scroll + viewH()) scroll = fminf(maxScroll(), bottom - viewH());
+}
+
 int main(void)
 {
     gfxInitDefault();
-    C3D_Init(C3D_DEFAULT_CMDBUF_SIZE);
-    C2D_Init(C2D_DEFAULT_MAX_OBJECTS);
+    C3D_Init(C3D_DEFAULT_CMDBUF_SIZE * 2);
+    C2D_Init(16384);  // shapes are drawn a pixel row at a time
     C2D_Prepare();
     C3D_RenderTarget *top = C2D_CreateScreenTarget(GFX_TOP, GFX_LEFT);
     C3D_RenderTarget *bottom = C2D_CreateScreenTarget(GFX_BOTTOM, GFX_LEFT);
-    textBuf = C2D_TextBufNew(1024);
+    textBuf = C2D_TextBufNew(2048);
+    hudSheet = C2D_SpriteSheetLoadFromMem(statusbar_t3x, statusbar_t3x_size);
+    fontLine = fontGetInfo(fontGetSystemFont())->lineFeed * 30.0f / fontGetGlyphInfo(fontGetSystemFont())->cellHeight;
+    listTop = ceilf(3 + lineHeight(T_SMALL));
     romfsInit();
     cfguInit();
 
@@ -326,60 +539,72 @@ int main(void)
     loadConfig();
     int cursor = 0;
     const char *status = supported ? "" : "Only European consoles are supported.";
-    u32 statusColor = supported ? C_DIM : C_ERROR;
+    u32 statusColor = supported ? RGB(0x8C8466) : RGB(0xE0301A);
+    touchPosition start = { 0 }, last = { 0 };
+    bool dragging = false;
 
     while (aptMainLoop()) {
         hidScanInput();
-        u32 k = hidKeysDown();
+        u32 k = hidKeysDown(), held = hidKeysHeld(), up = hidKeysUp();
         if (k & KEY_START) break;
 
         bool save = k & KEY_X, quit = false;
-        if (k & KEY_TOUCH) {
-            touchPosition t;
-            hidTouchRead(&t);
-            int row = (t.py - ROW_Y(0) + 2) / 27;
-            if (t.py >= BAR_Y) {
-                quit = t.px < 135;
-                save = !quit;
-            } else if (t.py >= ROW_Y(0) - 2 && row < NUM_OPTIONS) {
-                cursor = row;
-                if (t.px >= VAL_X - 4 && supported) {
-                    change(row, t.px < VAL_X + VAL_W / 2 ? -1 : 1);
-                    status = "Not saved yet."; statusColor = C_DIM;
+        int step = (k & (KEY_RIGHT | KEY_A)) ? 1 : (k & KEY_LEFT) ? -1 : 0;
+        touchPosition t;
+        hidTouchRead(&t);
+        if (k & KEY_TOUCH) { start = last = t; dragging = false; }
+        if (held & KEY_TOUCH) {
+            // A drag in the list scrolls it; a tap (released where it started) presses.
+            if (start.py > listTop && start.py < LIST_BOTTOM && abs(t.py - start.py) > 4) dragging = true;
+            if (dragging) scroll = fminf(maxScroll(), fmaxf(0, scroll - (t.py - last.py)));
+            last = t;
+        }
+        if ((up & KEY_TOUCH) && !dragging) {
+            t = last;
+            if (t.py >= 209) {
+                quit = t.px < 126;
+                save = t.px >= 170;
+            } else if (t.py > listTop + 4 && t.py < LIST_BOTTOM - 4) {
+                for (int i = 0; i < NUM_OPTIONS; i++) {
+                    if (t.py < rowY(i) - 3 || t.py >= rowY(i) + ROW_H + 3) continue;
+                    cursor = i;
+                    float vx = ROW_X + ROW_W / 2;
+                    if (t.px >= vx) step = t.px < vx + (ROW_W / 2 - 6) / 2 ? -1 : 1;
                 }
             }
         }
         if (quit) break;
-        if (k & KEY_DOWN) cursor = (cursor + 1) % NUM_OPTIONS;
-        if (k & KEY_UP) cursor = (cursor + NUM_OPTIONS - 1) % NUM_OPTIONS;
-        int step = (k & (KEY_RIGHT | KEY_A)) ? 1 : (k & KEY_LEFT) ? -1 : 0;
+        if (k & KEY_DOWN) { cursor = (cursor + 1) % NUM_OPTIONS; reveal(cursor); }
+        if (k & KEY_UP) { cursor = (cursor + NUM_OPTIONS - 1) % NUM_OPTIONS; reveal(cursor); }
         if (step && supported) {
             change(cursor, step);
-            status = "Not saved yet."; statusColor = C_DIM;
+            reveal(cursor);
+            status = "Not saved yet."; statusColor = RGB(0x8C8466);
         }
         if (save && !supported) {
             // nothing to do: the status already says why
         } else if (save && values[OPT_CLOCK] == 2 && values[OPT_DATE] == 0) {
             // "29pm 100%" pushes the clock 20 px left, into a full-length date.
-            status = "am/pm needs a shorter Date setting."; statusColor = C_ERROR;
+            status = "am/pm needs a shorter Date setting."; statusColor = RGB(0xE0301A);
         } else if (save) {
-            draw(top, bottom, cursor, "Saving...", C_DIM);
+            draw(top, bottom, cursor, "Saving...", RGB(0x8C8466));
             if (!install()) {
-                status = "Failed writing to the SD card."; statusColor = C_ERROR;
+                status = "Failed writing to the SD card."; statusColor = RGB(0xE0301A);
             } else if (R_SUCCEEDED(ptmSysmInit())) {
                 // Changes apply once the HOME Menu reloads. ptm:sysm reboots right away (Luma allows it).
-                draw(top, bottom, cursor, "Saved. Restarting...", C_ON);
+                draw(top, bottom, cursor, "Saved. Restarting...", RGB(0x3FA65A));
                 PTMSYSM_RebootAsync(0);
                 ptmSysmExit();
                 while (aptMainLoop()) gspWaitForVBlank();
                 break;
             } else {
-                status = "Saved. Restart the 3DS to apply."; statusColor = C_ON;
+                status = "Saved. Restart the 3DS to apply."; statusColor = RGB(0x3FA65A);
             }
         }
         draw(top, bottom, cursor, status, statusColor);
     }
 
+    C2D_SpriteSheetFree(hudSheet);
     C2D_TextBufDelete(textBuf);
     C2D_Fini();
     C3D_Fini();

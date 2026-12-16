@@ -173,3 +173,78 @@ def msbt_write(d, labels, texts):
             out.append(0xAB)
     struct.pack_into("<I", out, 0x12, len(out))
     return bytes(out)
+
+
+# --- textures --------------------------------------------------------------------------------------
+
+def _morton(x, y):
+    r = 0
+    for b in range(3):
+        r |= ((x >> b) & 1) << (2 * b) | ((y >> b) & 1) << (2 * b + 1)
+    return r
+
+
+def tiled_pixels(data, w, h, fmt):
+    """Decode a PICA200 texture (8x8 tiles, Morton order inside) to rows of (L, A) pairs.
+    Only the luminance/alpha formats the status bar uses: L8 0, A8 1, LA4 2, LA8 3, L4 12, A4 13
+    (BCLIM numbering; BCFNT's LA4 is 9)."""
+    bits = {0: 8, 1: 8, 2: 8, 3: 16, 9: 8, 12: 4, 13: 4}[fmt]
+    rows = []
+    for y in range(h):
+        row = []
+        for x in range(w):
+            i = ((y // 8) * (w // 8) + x // 8) * 64 + _morton(x % 8, y % 8)
+            if bits == 4:
+                v = (data[i // 2] >> (4 * (i & 1))) & 15
+                row.append((255, v * 17) if fmt == 13 else (v * 17, 255))
+            elif bits == 8:
+                v = data[i]
+                if fmt in (2, 9):
+                    row.append(((v >> 4) * 17, (v & 15) * 17))
+                else:
+                    row.append((255, v) if fmt == 1 else (v, 255))
+            else:
+                row.append((data[2 * i + 1], data[2 * i]))
+        rows.append(row)
+    return rows
+
+
+def bclim_pixels(b):
+    w, h, fmt = struct.unpack_from("<HHI", b, len(b) - 0x28 + 0x1C)
+    return tiled_pixels(b, w, h, fmt)
+
+
+def bcfnt_glyphs(f):
+    """{code: (rows of (L, A), left, glyph width, advance)} for every character of a BCFNT."""
+    tglp = f.find(b"TGLP")
+    cw, ch = f[tglp + 8], f[tglp + 9]
+    sheet_size, = struct.unpack_from("<I", f, tglp + 0xC)
+    sheets, fmt, cols, rows_, sw, sh = struct.unpack_from("<HHHHHH", f, tglp + 0x10)
+    data, = struct.unpack_from("<I", f, tglp + 0x1C)
+    pages = [tiled_pixels(f[data + k * sheet_size:], sw, sh, fmt) for k in range(sheets)]
+    cmap, pos = {}, f.find(b"CMAP")
+    while pos != -1:
+        lo, hi, method = struct.unpack_from("<HHH", f, pos + 8)
+        body = pos + 20
+        if method == 0:
+            first, = struct.unpack_from("<H", f, body)
+            entries = {c: first + c - lo for c in range(lo, hi + 1)}
+        elif method == 1:
+            entries = {c: struct.unpack_from("<H", f, body + 2 * (c - lo))[0] for c in range(lo, hi + 1)}
+        else:
+            n, = struct.unpack_from("<H", f, body)
+            entries = dict(struct.unpack_from("<HH", f, body + 2 + 4 * k) for k in range(n))
+        for c, g in entries.items():
+            cmap.setdefault(c, g)   # the 3DS uses the first block that covers a character
+        pos = f.find(b"CMAP", pos + 4)
+    cwdh = f.find(b"CWDH")
+    first, last = struct.unpack_from("<HH", f, cwdh + 8)
+    out = {}
+    for c, g in cmap.items():
+        if g == 0xFFFF or not first <= g <= last:
+            continue
+        left, width, advance = struct.unpack_from("<bBB", f, cwdh + 16 + 3 * (g - first))
+        page, cell = divmod(g, cols * rows_)
+        x0, y0 = (cell % cols) * (cw + 1) + 1, (cell // cols) * (ch + 1) + 1  # 1 px between cells
+        out[c] = ([r[x0:x0 + cw] for r in pages[page][y0:y0 + ch]], left, width, advance)
+    return out
