@@ -256,11 +256,16 @@ def build_preview(hud, font):
     def add(name, im):
         im.save(f"{gfx}/{name}.png"); sprites.append(name)
 
-    # Signal: symbol (6x16, the middle of an 8 px texture) and bars, blue with a white edge.
-    m = Image.new("L", (25, 18))
-    m.paste(mask("HudNetAtnL_10").crop((1, 0, 7, 16)), (1, 1))
-    m.paste(mask("HudNetAtnR_10"), (7, 1))
-    add("signal", tint(m, (0x28, 0xB4, 0xF0, 255), (255, 255, 255, 255)))          # drawn at (0, 1)
+    # Signal: symbol (6x16, the middle of an 8 px texture) and 0 to 3 bars, blue with a white edge.
+    bars = mask("HudNetAtnR_10")
+    cols = [x for x in range(bars.width) if any(bars.getpixel((x, y)) for y in range(bars.height))]
+    ends = [x + 1 for x in cols if x + 1 not in cols]                  # right edge of each bar
+    assert len(ends) == 3, ends
+    for n in range(4):
+        m = Image.new("L", (25, 18))
+        m.paste(mask("HudNetAtnL_10").crop((1, 0, 7, 16)), (1, 1))
+        m.paste(bars.crop((0, 0, ends[n - 1] if n else 0, 16)), (7, 1))
+        add(f"signal{n}", tint(m, (0x28, 0xB4, 0xF0, 255), (255, 255, 255, 255)))  # drawn at (0, 1)
     # Mode pill: white rim, then the blue pill shaded like its texture, top to bottom.
     from PIL import ImageDraw
     pill = Image.new("RGBA", (95, 18))
@@ -284,15 +289,19 @@ def build_preview(hud, font):
             base = [k + (255 - k) * l / 255 for k in (0xB4, 0xB4, 0x00)]  # material: dark -> yellow
             px[x, y] = (*(int(c * (g0 + (g1 - g0) * y / 19) / 255) for c, g0, g1 in zip(base, *gold)), a)
     add("coin", coin)
-    # Battery: the top half, mirrored down; 3 of 4 bars lit (82%), dark behind.
-    bat = mirror_y(la("HudBatBase_01")).crop((0, 6, 32, 26))
-    bars = mask("HudBat_02")
-    tiled = Image.new("L", (19, 8)); tiled.paste(bars, (0, 0)); tiled.paste(bars.crop((0, 0, 3, 8)), (16, 0))
+    # Battery: the top half, mirrored down; 0 to 4 bars lit over a dark well (the last bar orange).
+    shell = mirror_y(la("HudBatBase_01")).crop((0, 6, 32, 26))
+    cells = mask("HudBat_02")
+    tiled = Image.new("L", (19, 8)); tiled.paste(cells, (0, 0)); tiled.paste(cells.crop((0, 0, 3, 8)), (16, 0))
     tiled = tiled.resize((19, 10), Image.NEAREST)
-    bat.paste(Image.new("RGBA", (19, 10), (0x32, 0x32, 0x32, 255)), (8, 5))
-    lit = tiled.crop((0, 0, 14, 10))
-    bat.paste(Image.new("RGBA", lit.size, (0x23, 0xAA, 0xE6, 255)), (8, 5), lit)
-    add("battery", bat)                                                            # drawn at (368, 0)
+    for n in range(5):
+        bat = shell.copy()
+        bat.paste(Image.new("RGBA", (19, 10), (0x32, 0x32, 0x32, 255)), (8, 5))
+        lit = tiled.crop((0, 0, round(19 * n / 4), 10))
+        if n:
+            color = (0xF5, 0x7D, 0x41, 255) if n == 1 else (0x23, 0xAA, 0xE6, 255)
+            bat.paste(Image.new("RGBA", lit.size, color), (8, 5), lit)
+        add(f"battery{n}", bat)                                                    # drawn at (368, 0)
     icons = len(sprites)
 
     # Characters (ASCII only): the cell image; drawn at pen + left, then the pen moves by advance.

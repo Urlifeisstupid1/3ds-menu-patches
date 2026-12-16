@@ -3,6 +3,7 @@
 #include <citro2d.h>
 #include <math.h>
 #include <stdlib.h>
+#include <time.h>
 #include "statusbar.h"
 #include "statusbar_t3x.h"
 #include <dirent.h>
@@ -350,7 +351,7 @@ static void unclip(void)
 
 // --- The status bar preview, made from the HOME Menu's own font and icons --------------------------
 
-#define HUD_SCALE (16.0f / 17)  // the layout's 16 px text from the 17 px font
+// The layout's 16 px text from this font is drawn at full size, pixel for pixel, as the HOME Menu does.
 
 static const HudGlyph *hudGlyph(char c)
 {
@@ -359,58 +360,133 @@ static const HudGlyph *hudGlyph(char c)
     return NULL;
 }
 
-static float hudWidth(const char *s)
+static int hudWidth(const char *s)
 {
-    float w = 0;
+    int w = 0;
     for (; *s; s++) {
         const HudGlyph *g = hudGlyph(*s);
-        if (g) w += g->advance * HUD_SCALE;
+        if (g) w += g->advance;
     }
     return w;
 }
 
-// Status bar text in a box from x0 to x1: align 0 left, 1 centre, 2 right; the box is 20 px tall at y.
-static void hudText(const char *s, float x0, float x1, float y, int align)
+// Status bar text in a box from x0 to x1: align 0 left, 1 centre, 2 right.
+static void hudText(const char *s, int x0, int x1, int align)
 {
-    float x = align == 0 ? x0 : align == 1 ? (x0 + x1 - hudWidth(s)) / 2 : x1 - hudWidth(s);
+    int x = align == 0 ? x0 : align == 1 ? (x0 + x1 - hudWidth(s)) / 2 : x1 - hudWidth(s);
     for (; *s; s++) {
         const HudGlyph *g = hudGlyph(*s);
         if (!g) continue;
-        C2D_DrawImageAt(C2D_SpriteSheetGetImage(hudSheet, g->sprite), roundf(x + g->left * HUD_SCALE), y + 2, 0,
-                        NULL, HUD_SCALE, HUD_SCALE);
-        x += g->advance * HUD_SCALE;
+        C2D_DrawImageAt(C2D_SpriteSheetGetImage(hudSheet, g->sprite), x + g->left, 2, 0, NULL, 1, 1);
+        x += g->advance;
     }
 }
 
-static void hudImage(int sprite, float x, float y)
+static void hudImage(int sprite, int x, int y)
 {
     C2D_DrawImageAt(C2D_SpriteSheetGetImage(hudSheet, sprite), x, y, 0, NULL, 1, 1);
 }
 
-// Where the HOME Menu puts each part, as installed (x from the layout + 200). Shown on the khaki
-// top screen the way 3dsDL shows its own status bar.
+// The console's state, read once a second.
+static struct {
+    struct tm time;
+    bool online;
+    int signal;        // 0..3 bars
+    int batteryLevel;  // 0..5, as the system reports it
+    int percent;       // -1 if unknown
+    u32 steps;         // today
+    int coins;         // Play Coins, -1 if unknown
+} live = { .percent = -1, .coins = -1 };
+
+static bool mcuOk, acOk, ptmOk;
+
+static int readCoins(void)
+{
+    // Play Coins live in gamecoin.dat in the system's shared extdata.
+    u32 path[3] = { MEDIATYPE_NAND, 0xF000000B, 0x00048000 };
+    FS_Archive archive;
+    Handle file;
+    u16 coins = 0;
+    u32 read = 0;
+    if (R_FAILED(FSUSER_OpenArchive(&archive, ARCHIVE_SHARED_EXTDATA, (FS_Path){ PATH_BINARY, sizeof path, path })))
+        return -1;
+    if (R_SUCCEEDED(FSUSER_OpenFile(&file, archive, fsMakePath(PATH_ASCII, "/gamecoin.dat"), FS_OPEN_READ, 0))) {
+        FSFILE_Read(file, &read, 4, &coins, sizeof coins);
+        FSFILE_Close(file);
+    }
+    FSUSER_CloseArchive(archive);
+    return read == sizeof coins ? coins : -1;
+}
+
+static void readLive(void)
+{
+    time_t now = time(NULL);
+    live.time = *gmtime(&now);  // the 3DS clock has no time zone: its time is the local time
+    u32 wifi = 0;
+    live.online = acOk && R_SUCCEEDED(ACU_GetWifiStatus(&wifi)) && wifi != 0;
+    live.signal = live.online ? osGetWifiStrength() : 0;
+    u8 level = 0, percent = 0;
+    if (ptmOk && R_SUCCEEDED(PTMU_GetBatteryLevel(&level))) live.batteryLevel = level;
+    live.percent = mcuOk && R_SUCCEEDED(MCUHWC_GetBatteryLevel(&percent)) ? (percent > 100 ? 100 : percent) : -1;
+    // Steps since midnight: the hourly history, back to the start of today.
+    u16 hours[24] = { 0 };
+    live.steps = 0;
+    if (ptmOk && R_SUCCEEDED(PTMU_GetStepHistory(live.time.tm_hour + 1, hours)))
+        for (int i = 0; i <= live.time.tm_hour; i++) live.steps += hours[i];
+    if (live.steps > 99999) live.steps = 99999;
+}
+
+// The status bar as the HOME Menu will draw it with these settings, from the console's real state.
+// Positions are the installed layout's (x + 200). English texts.
 static void drawStatusBar(void)
 {
-    static const char *dates[] = { "14/12 (Mon)", "14/12", "Mon", "" };
+    static const char *days[] = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" };
+    const struct tm *t = &live.time;
     bool ampm = values[OPT_CLOCK] == 2;
-    float dx = ampm ? -20 : 0;  // am/pm moves the clock and date left (patches/gen_patches.py)
-    char minutes[16];
-    snprintf(minutes, sizeof minutes, "07%s%s", ampm ? "pm" : "", values[OPT_PERCENT] ? "  82%" : "");
-    const char *hour = values[OPT_CLOCK] == 0 ? "21" : values[OPT_ZERO] == 2 ? "9" : "09";
+    int dx = ampm ? -20 : 0;  // am/pm moves the clock and date left (patches/gen_patches.py)
+    char date[24], hour[4], minutes[24], count[8];
 
-    hudImage(SB_SIGNAL, 0, 1);
-    hudImage(SB_PILL, 24, 1);
-    textMid("Internet", 71.5f, 1, 18, 0.4f, RGB(0xFFFFFF), C2D_AlignCenter);  // the system font, as there
-    if (values[OPT_WALKCOIN] != 3) {
-        bool coins = values[OPT_WALKCOIN] == 2;
-        hudImage(coins ? SB_COIN : SB_WALK, 120, 0);
-        hudText(coins ? "10" : "348", 139, 189, 0, 0);
+    switch (values[OPT_DATE]) {
+    case 0: snprintf(date, sizeof date, "%02d/%02d (%s)", t->tm_mday, t->tm_mon + 1, days[t->tm_wday]); break;
+    case 1: snprintf(date, sizeof date, "%02d/%02d", t->tm_mday, t->tm_mon + 1); break;
+    case 2: snprintf(date, sizeof date, "%s", days[t->tm_wday]); break;
+    default: date[0] = 0;
     }
-    hudText(dates[values[OPT_DATE]], 181 + dx, 273 + dx, 0, 2);
-    hudText(hour, 278 + dx, 298 + dx, 0, 1);
-    hudText(":", 296 + dx, 303 + dx, 0, 1);
-    hudText(minutes, 305 + dx, 368, 0, 0);
-    hudImage(SB_BATTERY, 368, 0);
+    int h = t->tm_hour;
+    if (values[OPT_CLOCK]) h = h % 12 ? h % 12 : 12;
+    snprintf(hour, sizeof hour, values[OPT_ZERO] == 2 ? "%d" : "%02d", h);
+    // The battery % patch writes "  82%", " 100%" or " Error" after the minutes.
+    char battery[8] = "";
+    if (values[OPT_PERCENT])
+        snprintf(battery, sizeof battery, live.percent < 0 ? " Error" : live.percent == 100 ? " 100%%" : "  %d%%",
+                 live.percent);
+    snprintf(minutes, sizeof minutes, "%02d%s%s", t->tm_min, ampm ? (t->tm_hour < 12 ? "am" : "pm") : "", battery);
+
+    hudImage(SB_SIGNAL0 + (live.signal > 3 ? 3 : live.signal), 0, 1);
+    if (live.online) {
+        hudImage(SB_PILL, 24, 1);
+        textMid("Internet", 71.5f, 1, 18, 0.4f, RGB(0xFFFFFF), C2D_AlignCenter);  // the system font, as there
+    }
+    // Steps and Play Coins take turns every 6, 12 or 24 s, unless one is chosen.
+    int mode = values[OPT_WALKCOIN];
+    if (mode == 0) mode = (osGetTime() / (3000 << values[OPT_SPEED])) % 2 ? 2 : 1;
+    if (mode != 3) {
+        hudImage(mode == 2 ? SB_COIN : SB_WALK, 120, 0);
+        snprintf(count, sizeof count, "%lu", mode == 2 ? (unsigned long)(live.coins < 0 ? 0 : live.coins)
+                                                       : (unsigned long)live.steps);
+        hudText(count, 139, 189, 0);
+    }
+    hudText(date, 181 + dx, 273 + dx, 2);
+    hudText(hour, 278 + dx, 298 + dx, 1);
+    if (osGetTime() % 1000 < 500) hudText(":", 296 + dx, 303 + dx, 1);  // the colon blinks
+    hudText(minutes, 305 + dx, 368, 0);
+    // Bars: the system's level, or with "25% per bar" one bar for each full 25% (statusbatteryicon.s).
+    int level = live.batteryLevel;
+    if (values[OPT_ICON] && live.percent >= 0) {
+        int p = live.percent;
+        level = p > 75 ? 5 : p > 50 ? 4 : p > 25 ? 3 : p > 5 ? 2 : p > 1 ? 1 : 0;
+    }
+    hudImage(SB_BATTERY0 + (level > 1 ? level - 1 : 0), 368, 0);
 }
 
 // --- Screens ---------------------------------------------------------------------------------------
@@ -527,10 +603,17 @@ int main(void)
     C3D_RenderTarget *bottom = C2D_CreateScreenTarget(GFX_BOTTOM, GFX_LEFT);
     textBuf = C2D_TextBufNew(2048);
     hudSheet = C2D_SpriteSheetLoadFromMem(statusbar_t3x, statusbar_t3x_size);
+    C3D_TexSetFilter(C2D_SpriteSheetGetImage(hudSheet, 0).tex, GPU_NEAREST, GPU_NEAREST);  // sharp pixels
     fontLine = fontGetInfo(fontGetSystemFont())->lineFeed * 30.0f / fontGetGlyphInfo(fontGetSystemFont())->cellHeight;
     listTop = ceilf(3 + lineHeight(T_SMALL));
     romfsInit();
     cfguInit();
+    acOk = R_SUCCEEDED(acInit());
+    ptmOk = R_SUCCEEDED(ptmuInit());
+    mcuOk = R_SUCCEEDED(mcuHwcInit());
+    live.coins = readCoins();
+    readLive();
+    u64 lastRead = osGetTime();
 
     u8 region = 0xFF;
     CFGU_SecureInfoGetRegion(&region);
@@ -544,6 +627,7 @@ int main(void)
     bool dragging = false;
 
     while (aptMainLoop()) {
+        if (osGetTime() - lastRead >= 1000) { readLive(); lastRead = osGetTime(); }
         hidScanInput();
         u32 k = hidKeysDown(), held = hidKeysHeld(), up = hidKeysUp();
         if (k & KEY_START) break;
@@ -604,6 +688,9 @@ int main(void)
         draw(top, bottom, cursor, status, statusColor);
     }
 
+    if (mcuOk) mcuHwcExit();
+    if (ptmOk) ptmuExit();
+    if (acOk) acExit();
     C2D_SpriteSheetFree(hudSheet);
     C2D_TextBufDelete(textBuf);
     C2D_Fini();

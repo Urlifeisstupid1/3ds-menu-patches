@@ -1,9 +1,16 @@
 --atlas -f rgba8 -z auto
-statusbar/signal.png
+statusbar/signal0.png
+statusbar/signal1.png
+statusbar/signal2.png
+statusbar/signal3.png
 statusbar/pill.png
 statusbar/walk.png
 statusbar/coin.png
-statusbar/battery.png
+statusbar/battery0.png
+statusbar/battery1.png
+statusbar/battery2.png
+statusbar/battery3.png
+statusbar/battery4.png
 statusbar/g20.png
 statusbar/g25.png
 statusbar/g28.png
