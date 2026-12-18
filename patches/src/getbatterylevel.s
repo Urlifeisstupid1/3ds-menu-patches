@@ -43,7 +43,10 @@ getBatteryLevel_update:
     ldr r0, [r0]
     _svc 0x32 ; svcSendSyncRequest(srvHandle)
     cmp r0, 0
-    blt getBatteryLevel_out
+    blt getBatteryLevel_fail
+    ldr r0, [r11, 0x04] ; result: refused while another program holds mcu::HWC (it allows few sessions)
+    cmp r0, 0
+    blt getBatteryLevel_fail
 
     ; ldr r9, [r11, 0x04]
     ldr r10, [r11, 0x0C] ; mcuhwcHandle = cmdbuff[3]
@@ -53,6 +56,9 @@ getBatteryLevel_update:
 
     mov r0, r10
     _svc 0x32 ; svcSendSyncRequest(mcuhwcHandle)
+    cmp r0, 0
+    blt getBatteryLevel_err
+    ldr r0, [r11, 0x04] ; result of GetBatteryLevel
     cmp r0, 0
     blt getBatteryLevel_err
 
@@ -67,7 +73,8 @@ getBatteryLevel_update:
 getBatteryLevel_err:
     mov r0, r10
     _svc 0x23 ; svcCloseHandle(mcuhwcHandle)
-    mov r0, 0
+getBatteryLevel_fail:
+    mov r0, 0 ; no new reading: keep showing the cached one
 
 getBatteryLevel_out:
     cmp r0, 0

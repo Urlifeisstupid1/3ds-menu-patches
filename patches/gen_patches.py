@@ -51,8 +51,11 @@ def assemble(source, substitutions={}):
 
 # --- code tweaks: (name, source, substitutions, hooks). Each gets its own slot in the free space. ---
 CODE = [
-    ("percent", "src/statusbattery.s", {0xdead0000: 0x33C14C, 0xdead0001: 0x3412D9}, [0x0EF3A8]),
-    ("icon", "src/statusbatteryicon.s", {0xdead0000: 0x33C14C, 0xdead0001: 0x3412E9}, [0x0EF584]),
+    # 0xdead0001: a word for each tweak's cached battery reading, in .bss past the 3 x 0x14-byte array at
+    # 0x3412C8 (the old 0x3412D9 and 0x3412E9 were inside it, so the HOME Menu overwrote the cache with 0
+    # and the % showed "Error" until the next reading). Nothing in the code reaches 0x341304-0x342303.
+    ("percent", "src/statusbattery.s", {0xdead0000: 0x33C14C, 0xdead0001: 0x341380}, [0x0EF3A8]),
+    ("icon", "src/statusbatteryicon.s", {0xdead0000: 0x33C14C, 0xdead0001: 0x341384}, [0x0EF584]),
     # The formatter's %H ("%2d") and %I ("%02d") both print the 0-23 hour; send both through hour12.
     ("hour12", "src/hour12.s", {}, [0x13B41C, 0x13B45C]),
 ]
