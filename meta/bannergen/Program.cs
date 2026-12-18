@@ -107,11 +107,13 @@ static class BannerGen
         if (n > 256) throw new Exception("too many vertices for 8-bit indices");
         vbuf.RawBuffer = vertices.ToArray();
 
-        // Spin: the bone turns once around its Y axis per loop.
+        // Spin: the bone turns around its Y axis `turns` times per loop (negative: the other way). All spins
+        // are in one looping animation.
+        GfxAnimation anim = null;
         foreach (string[] l in lines.Where(l => l[0] == "spin"))
         {
             GfxBone b = bones[l[1]];
-            float frames = F(l[2]);
+            float frames = F(l[2]), turns = F(l[3]);
             var group = model.AnimationsGroup["SkeletalAnimation"];
             var member = Clone((GfxAnimGroupBone)group.Elements["banner"]);
             member.Name = b.Name;
@@ -130,13 +132,16 @@ static class BannerGen
             spin.Quantization = KeyFrameQuantization.StepLinear64;
             spin.PreRepeat = spin.PostRepeat = GfxLoopType.Repeat;
             spin.KeyFrames.Add(new KeyFrame(0, 0, 0, 0));
-            spin.KeyFrames.Add(new KeyFrame(frames, 2 * MathF.PI, 0, 0));
+            spin.KeyFrames.Add(new KeyFrame(frames, 2 * MathF.PI * turns, 0, 0));
 
-            var anim = new GfxAnimation { Name = "COMMON", TargetAnimGroupName = "SkeletalAnimation", LoopMode = GfxLoopMode.Loop, FramesCount = frames };
-            SetField(anim, "Header", new SPICA.Formats.CtrGfx.GfxRevHeader { MagicNumber = 0x4D4E4143 /* CANM */, Revision = 0x05000000 });
+            if (anim == null)
+            {
+                anim = new GfxAnimation { Name = "COMMON", TargetAnimGroupName = "SkeletalAnimation", LoopMode = GfxLoopMode.Loop, FramesCount = frames };
+                SetField(anim, "Header", new SPICA.Formats.CtrGfx.GfxRevHeader { MagicNumber = 0x4D4E4143 /* CANM */, Revision = 0x05000000 });
+                g.SkeletalAnimations.Add(anim);
+            }
             var elem = new GfxAnimationElement { Name = b.Name, PrimitiveType = GfxPrimitiveType.Transform, Content = t };
             anim.Elements.Add(elem);
-            g.SkeletalAnimations.Add(anim);
         }
 
         Gfx.Save(args[2], g);
