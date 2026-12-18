@@ -711,7 +711,10 @@ static void drawStatusBar(void)
                  live.percent);
     snprintf(minutes, sizeof minutes, "%02d%s%s", t->tm_min, ampm ? (t->tm_hour < 12 ? "am" : "pm") : "", battery);
 
-    hudImage(live.net == NET_INTERNET ? SB_SIGNAL0 + (live.signal > 3 ? 3 : live.signal) : SB_ANTENNA + live.net, 0, 1);
+    int waves = osGetTime() / 1000 % 4;  // StreetPass: 0 to 3 waves, about a second each (filmed on a console)
+    hudImage(live.net == NET_INTERNET     ? SB_SIGNAL0 + (live.signal > 3 ? 3 : live.signal)
+             : live.net == NET_STREETPASS && waves ? SB_WAVE1 + waves - 1
+                                                  : SB_ANTENNA + live.net, 0, 1);
     drawPill(live.net);
     // Steps and Play Coins take turns every 6, 12 or 24 s, unless one is chosen.
     int mode = values[OPT_WALKCOIN];

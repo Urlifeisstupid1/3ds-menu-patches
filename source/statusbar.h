@@ -14,10 +14,11 @@ typedef struct { int w, h; uint32_t *px; } Pic;  // pixels 0xRRGGBBAA, rows top 
 enum { NET_INTERNET, NET_STREETPASS, NET_LOCAL, NET_ENABLED, NET_DISABLED, NET_MODES };
 
 // SB_SIGNAL0..3: Internet with 0 to 3 bars. SB_ANTENNA + mode: each mode with no bars.
+// SB_WAVE1..3: StreetPass with 1 to 3 waves.
 // SB_PILL + mode: the mode pill's ends and one middle column (PILL_KIT wide, see drawPill).
 enum { SB_SIGNAL0, SB_SIGNAL1, SB_SIGNAL2, SB_SIGNAL3, SB_ANTENNA, SB_PILL = SB_ANTENNA + NET_MODES,
        SB_WALK = SB_PILL + NET_MODES, SB_COIN,
-       SB_BATTERY0, SB_BATTERY1, SB_BATTERY2, SB_BATTERY3, SB_BATTERY4, SB_ICONS };
+       SB_BATTERY0, SB_BATTERY1, SB_BATTERY2, SB_BATTERY3, SB_BATTERY4, SB_WAVE1, SB_WAVE2, SB_WAVE3, SB_ICONS };
 enum { PILL_END = 9, PILL_KIT = 2 * PILL_END + 1 };
 
 typedef struct { uint16_t code; Pic pic; int left, advance; } HudGlyph;  // drawn at pen + left; pen moves by advance
@@ -167,39 +168,69 @@ static void material(Pic p, uint32_t black, uint32_t white)
     }
 }
 
+// Numbers each separate shape (touching pixels, diagonals too) from left to right: label[y * w + x] is
+// 0, 1, 2... or -1 where clear. Returns how many. For the bars and waves, which overlap column by column.
+static int shapes(Pic p, int8_t *label)
+{
+    int n = 0, stack[256];
+    for (int i = 0; i < p.w * p.h; i++) label[i] = -1;
+    for (int x = 0; x < p.w; x++)
+        for (int y = 0; y < p.h; y++) {
+            if (label[y * p.w + x] >= 0 || !CH(PX(p, x, y), 3) || n > 100) continue;
+            int top = 0;
+            label[y * p.w + x] = n;
+            stack[top++] = y * p.w + x;
+            while (top) {
+                int i = stack[--top], cx = i % p.w, cy = i / p.w;
+                for (int dy = -1; dy <= 1; dy++)
+                    for (int dx = -1; dx <= 1; dx++) {
+                        int nx = cx + dx, ny = cy + dy, j = ny * p.w + nx;
+                        if (nx < 0 || ny < 0 || nx >= p.w || ny >= p.h || label[j] >= 0 || !CH(PX(p, nx, ny), 3)) continue;
+                        label[j] = n;
+                        stack[top++] = j;
+                    }
+            }
+            n++;
+        }
+    return n;
+}
+
 static void buildIcons(StatusSprites *s, const uint8_t *hud, size_t size)
 {
-    // Signal: symbol (6x16, the middle of an 8 px texture) and 0 to 3 bars, in the mode's colour with a
-    // white edge. P_NetAntL/R_00's TEV picks the colour from the material's colours by the mode: buffer
-    // colour (Internet), konst 1 (StreetPass), 3 (Local), 2 (Enabled), 0 (Disabled: NetAtn's last frame, the
-    // dotted symbol HudNetAtnL_13 and the crossed box HudNetAtnR_12 where the bars go).
+    // Signal: symbol (6x16, the middle of an 8 px texture) and what goes right of it, in the mode's colour
+    // with a white edge. P_NetAntL/R_00's TEV picks the colour from the material's colours by the mode:
+    // buffer colour (Internet), konst 1 (StreetPass), 3 (Local), 2 (Enabled), 0 (Disabled). Internet shows
+    // 0-3 bars; StreetPass a person with 0-3 waves (NetAtnCnt, SB_WAVE1..3); Disabled NetAtn's last frame,
+    // the dotted symbol HudNetAtnL_13 with a crossed box.
     static const uint32_t antenna[NET_MODES] = { 0x28B4F0FF, 0x50DC3CFF, 0xF0783CFF, 0x787878FF, 0x808080FF };
-    Pic sym = layoutTexture(hud, size, "HudNetAtnL_10.bclim"), off = layoutTexture(hud, size, "HudNetAtnR_12.bclim"),
-        bars = layoutTexture(hud, size, "HudNetAtnR_10.bclim"), dot = layoutTexture(hud, size, "HudNetAtnL_13.bclim");
-    int ends[3], n = 0;
-    for (int x = 0; x < bars.w && n < 3; x++) {
-        bool on = false, next = false;
-        for (int y = 0; y < bars.h; y++) {
-            on |= CH(PX(bars, x, y), 3) != 0;
-            next |= x + 1 < bars.w && CH(PX(bars, x + 1, y), 3) != 0;
-        }
-        if (on && !next) ends[n++] = x + 1;  // right edge of each bar
-    }
-    for (int k = 0; k < 4 + NET_MODES && sym.px && off.px && off.w <= 18 && off.h == 16 && dot.w == sym.w && n == 3; k++) {
-        int mode = k < SB_ANTENNA ? NET_INTERNET : k - SB_ANTENNA, nbars = k < SB_ANTENNA ? k : 0;
+    Pic sym = layoutTexture(hud, size, "HudNetAtnL_10.bclim"), person = layoutTexture(hud, size, "HudNetAtnL_11.bclim"),
+        dot = layoutTexture(hud, size, "HudNetAtnL_13.bclim"), bars = layoutTexture(hud, size, "HudNetAtnR_10.bclim"),
+        waves = layoutTexture(hud, size, "HudNetAtnR_11.bclim"), off = layoutTexture(hud, size, "HudNetAtnR_12.bclim");
+    int8_t barShape[256], waveShape[256];
+    bool ok = bars.w * bars.h <= 256 && waves.w * waves.h <= 256 && shapes(bars, barShape) == 3 && shapes(waves, waveShape) == 3;
+    for (int k = 0; k < SB_ICONS && ok; k++) {
+        int mode = k < SB_ANTENNA ? NET_INTERNET : k < SB_PILL ? k - SB_ANTENNA : k >= SB_WAVE1 ? NET_STREETPASS : -1;
+        if (mode < 0) continue;
+        int i = k < SB_ANTENNA ? k : k >= SB_WAVE1 ? k - SB_WAVE1 + 1 : 0;  // bars or waves shown
+        Pic left = mode == NET_DISABLED ? dot : mode == NET_STREETPASS ? person : sym;
+        Pic right = mode == NET_DISABLED ? off : mode == NET_STREETPASS ? waves : bars;
+        if (!left.px || left.w != 8 || left.h != 16 || !right.px || right.w > 18 || right.h != 16) continue;
         Pic m = picNew(25, 18);
         for (int y = 0; y < 16 && m.px; y++) {
-            for (int x = 1; x < 7; x++) PX(m, x, y + 1) = PX(mode == NET_DISABLED ? dot : sym, x, y);
-            for (int x = 0; x < (nbars ? ends[nbars - 1] : 0); x++) PX(m, x + 7, y + 1) = PX(bars, x, y);
-            for (int x = 0; mode == NET_DISABLED && x < off.w; x++) PX(m, x + 7, y + 1) = PX(off, x, y);
+            for (int x = 1; x < 7; x++) PX(m, x, y + 1) = PX(left, x, y);
+            for (int x = 0; x < right.w; x++)  // the first i shapes, or all of the crossed box
+                if (mode == NET_DISABLED || (mode == NET_STREETPASS ? waveShape : barShape)[y * right.w + x] < i)
+                    PX(m, x + 7, y + 1) = PX(right, x, y);
         }
         s->icon[k] = tint(m, antenna[mode], RGBA32(255, 255, 255, 255));  // at (0, 1)
         free(m.px);
     }
     free(sym.px);
-    free(off.px);
+    free(person.px);
     free(dot.px);
     free(bars.px);
+    free(waves.px);
+    free(off.px);
 
     // Mode pills, as the layout draws them: P_NetModeBase_00 (white at 200/255) with P_NetMode_00 (the
     // mode's colour, from the NetMode animation; 1 px smaller each side) on it. The texture is the pill's
