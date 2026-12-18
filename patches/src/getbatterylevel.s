@@ -74,7 +74,10 @@ getBatteryLevel_err:
     mov r0, r10
     _svc 0x23 ; svcCloseHandle(mcuhwcHandle)
 getBatteryLevel_fail:
-    sub r8, r5, 1 ; retry on the next call instead of after a whole cache cycle
+    ; retry on the next call: 0xFFFF + 1 passes any cache count. Must stay within 16 bits: it shares the word
+    ; with the cached value (r5 - 1 was -1 after a forced update, which turned the cache into 0xFFFF: "100%")
+    mov r8, 0xFF00
+    orr r8, r8, 0xFF
     mov r0, 0 ; no new reading: keep showing the cached one
 
 getBatteryLevel_out:
