@@ -210,7 +210,12 @@ static bool installCode(void)
     for (int i = 0; i < n; i++) ok = ok && appendFile(f, parts[i]);
     ok = ok && fwrite("EOF", 1, 3, f) == 3;
     if (fclose(f) != 0) ok = false;
-    return ok && copyFile("romfs:/exheader.bin", TITLE_DIR "/exheader.bin");
+    ok = ok && copyFile("romfs:/exheader.bin", TITLE_DIR "/exheader.bin");
+    if (!ok) {  // a cut-off code.ips can jump into code that isn't there: the HOME Menu would crash at boot
+        remove(TITLE_DIR "/code.ips");
+        remove(TITLE_DIR "/exheader.bin");
+    }
+    return ok;
 }
 
 static bool installHud(void)
@@ -524,8 +529,8 @@ static char dateFormat[32] = "%d/%M (%w)";
 
 static void utf16ToUtf8(char *out, size_t n, const uint16_t *in)
 {
-    ssize_t k = utf16_to_utf8((uint8_t *)out, in, n - 1);
-    out[k < 0 ? 0 : k] = 0;
+    ssize_t k = utf16_to_utf8((uint8_t *)out, in, n - 1);  // counts on past n - 1 when it cuts the text
+    out[k < 0 ? 0 : (size_t)k < n ? k : n - 1] = 0;
 }
 
 static void readHomeTexts(void)

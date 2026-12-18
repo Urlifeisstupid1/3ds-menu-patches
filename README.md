@@ -95,13 +95,13 @@ Needs [armips](https://github.com/Kingcom/armips) on PATH, Python 3, and devkitA
 
 | Path | What it is |
 |------|------------|
-| `source/` | the app (`hudfile.h`: LZ11, diffs and patches; `statusbar.h`: the preview's pictures) |
+| `source/` | the app (`hudfile.h`: LZ11, diffs and patches; `statusbar.h`: the preview's pictures; `release.h`: reading GitHub's release answer) |
 | `patches/src/` | ARM assembly for each code tweak |
 | `patches/fork/` | R-YaTian's status bar layout and `%` font, as diffs from the HOME Menu's |
 | `patches/gen_patches.py` | builds `romfs/` |
 | `patches/ctrfmt.py` | LZ11, DARC, MSBT and diff helpers |
 | `patches/tev_dump.py` | prints the status bar layout's materials and their colour steps (TEV), which the preview follows |
-| `patches/check_patches.py`, `patches/test_hudfile.c`, `patches/test_romfs.c` | checks |
+| `patches/check_patches.py`, `patches/test_*.c`, `patches/test_battery.py` | checks (the battery test runs the assembly in the `unicorn` CPU emulator, `pip install unicorn`) |
 | `patches/extheader_E.bin` | EU HOME Menu exheader |
 | `romfs/` | generated files bundled into the app |
 | `meta/` | CIA icon, banner and banner sound (`make_art.py`), makerom settings, and the 3D spinning banner model `banner.cgfx` (rebuilt with `bannergen/`, see its README) |
