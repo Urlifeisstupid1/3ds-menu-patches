@@ -120,8 +120,7 @@ static class BannerGen
             float frames = F(l[2]);
             var group = model.AnimationsGroup["SkeletalAnimation"];
             var member = Clone((GfxAnimGroupBone)group.Elements["banner"]);
-            member.Name = b.Name;
-            member.BoneName = b.Name;
+            member.Name = member.ObjName = member.BoneName = b.Name;
             group.Elements.Add(member);
 
             var t = new GfxAnimTransform();

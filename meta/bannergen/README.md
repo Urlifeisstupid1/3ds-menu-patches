@@ -15,4 +15,6 @@ with `spica-align.patch`:
 
 The patch makes SPICA start every GPU buffer and texture in the file 128-byte aligned (as bannertool
 does; SPICA packed them unaligned), fixes its writing of bone animations (an extra word shifted every
-value), and lets bannergen use its internal classes.
+value), reads and writes animation group entries in the 12-word layout HOME Menu banners use (SPICA's
+shorter one bound every animated bone to the root on the console), and lets bannergen use its internal
+classes.

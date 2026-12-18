@@ -1,3 +1,33 @@
+diff --git a/SPICA/Formats/CtrGfx/AnimGroup/GfxAnimGroupElement.cs b/SPICA/Formats/CtrGfx/AnimGroup/GfxAnimGroupElement.cs
+index a3be20d..9f7c7dc 100644
+--- a/SPICA/Formats/CtrGfx/AnimGroup/GfxAnimGroupElement.cs
++++ b/SPICA/Formats/CtrGfx/AnimGroup/GfxAnimGroupElement.cs
+@@ -1,4 +1,5 @@
+ ﻿using SPICA.Formats.Common;
++using SPICA.Serialization;
+ using SPICA.Serialization.Attributes;
+ 
+ namespace SPICA.Formats.CtrGfx.AnimGroup
+@@ -22,6 +23,11 @@ namespace SPICA.Formats.CtrGfx.AnimGroup
+             set => _Name = value ?? throw Exceptions.GetNullException("Name");
+         }
+ 
++        // Model revision 7 (HOME Menu banners) entries are 12 words: these two names come after Name, and a zero word
++        // after MaterialPtr; without them every field from here on is read and written one to three words off.
++        [IfVersion(CmpOp.Lequal, 0x07000000)] public string ObjName;
++        [IfVersion(CmpOp.Lequal, 0x07000000)] public string MemberName;
++
+         public int MemberOffset;
+ 
+         public int BlendOpIndex;
+@@ -31,5 +37,7 @@ namespace SPICA.Formats.CtrGfx.AnimGroup
+         public uint MemberType;
+ 
+         private uint MaterialPtr;
++
++        [IfVersion(CmpOp.Lequal, 0x07000000)] private uint Dummy;
+     }
+ }
 diff --git a/SPICA/Formats/CtrGfx/Animation/GfxAnimTransform.cs b/SPICA/Formats/CtrGfx/Animation/GfxAnimTransform.cs
 index 01125eb..a693b74 100644
 --- a/SPICA/Formats/CtrGfx/Animation/GfxAnimTransform.cs
