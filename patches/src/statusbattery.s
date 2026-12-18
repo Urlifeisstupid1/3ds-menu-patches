@@ -20,7 +20,7 @@ _start:
 
     cmp r5, 1      ; if update was forced (eg. after suspend/sleep)
     moveq r0, 0    ; force battery level update
-    movne r0, 1    ; otherwise after one minute
+    movne r0, 10   ; otherwise every 10 redraws (the text is redrawn once a second)
     load r7, BatteryCachePtr
     bl getBatteryLevel
     mov r7, r0

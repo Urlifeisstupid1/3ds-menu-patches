@@ -6,6 +6,7 @@ Usage: check_patches.py <decrypted HOME Menu .code>"""
 import os, sys
 
 EXPECT = {0x0EF3A8: "0730a0e1",   # mov r3, r7          (battery %: after the minutes text is built)
+          0x0EF3EC: "380000ea",   # b 0xEF4D4          (clock: skip the minutes text when the minute is unchanged)
           0x0EF584: None,         # bl GetBatteryLevel  (battery icon; checked as any BL)
           0x13B41C: "d730d6e1",   # ldrsb r3, [r6, #7]  (%H hour)
           0x13B45C: "d730d6e1"}   # ldrsb r3, [r6, #7]  (%I hour)

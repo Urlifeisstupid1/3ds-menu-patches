@@ -60,6 +60,13 @@ CODE = [
     ("hour12", "src/hour12.s", {}, [0x13B41C, 0x13B45C]),
 ]
 
+# Plain instruction swaps added to a tweak's .ips: (offset, new word).
+SWAPS = {
+    # The clock checks the time once a second but only redraws the minutes text when the minute changes.
+    # "b 0xEF4D4" -> "b 0xEF36C": redraw it every second, so the % catches up within a second.
+    "percent": [(0x0EF3EC, 0xEAFFFFDE)],
+}
+
 
 def build_code():
     os.makedirs(f"{OUT}/code")
@@ -67,6 +74,7 @@ def build_code():
     for name, src, subs, hooks in CODE:
         body = assemble(src, subs)
         records = b"".join(ips_record(h, branch_link(slot - h)) for h in hooks) + ips_record(slot, body)
+        records += b"".join(ips_record(o, struct.pack("<I", w)) for o, w in SWAPS.get(name, []))
         open(f"{OUT}/code/{name}.ips", "wb").write(records)
         slot += len(body)
     assert slot <= FREE_END, "code tweaks don't fit"
