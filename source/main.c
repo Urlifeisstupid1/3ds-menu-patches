@@ -567,6 +567,8 @@ static float rowY(int i) { return listTop + 4 + 2 + i * PITCH - scroll; }
 static float viewH(void) { return LIST_BOTTOM - listTop - 8; }
 static float maxScroll(void) { return fmaxf(0, 2 + NUM_OPTIONS * PITCH - (PITCH - ROW_H) + 2 - viewH()); }
 
+static const char *regionName = "Unknown region";  // set at start
+
 static void drawTop(int cursor, const char *status, u32 statusColor)
 {
     C2D_DrawRectangle(0, 0, 0, 400, 240, RGB(0xF2EBB2), RGB(0xF2EBB2), RGB(0xF2E9A3), RGB(0xF2E9A3));
@@ -590,6 +592,7 @@ static void drawTop(int cursor, const char *status, u32 statusColor)
     C2D_TextOptimize(&t);
     C2D_DrawText(&t, C2D_WithColor | C2D_WordWrap, px + 18, y + 6, 0, T_SMALL * TEXT_BOOST, T_SMALL * TEXT_BOOST,
                  RGB(0x8C8466), pw - 36);
+    text(regionName, 17, 212, T_SMALL, RGB(0x8C8466), 0);
     text(status, 383, 212, T_SMALL, statusColor, C2D_AlignRight);
 }
 
@@ -677,6 +680,9 @@ int main(void)
 
     u8 region = 0xFF;
     CFGU_SecureInfoGetRegion(&region);
+    static const char *regions[] = { "JP console", "US console", "EU console", "AU console", "CN console",
+                                     "KR console", "TW console" };
+    if (region < sizeof regions / sizeof *regions) regionName = regions[region];
     bool supported = region == CFG_REGION_EUR;
 
     // The HOME Menu's own files, read from the console: the app ships only our changes to them.
@@ -685,9 +691,11 @@ int main(void)
         hudBase = buildFile("home:/hud_LZ.bin", true, "romfs:/hud.dif", &hudSize);
         fontData = buildFile("home:/font/Hud_JP.bcfnt", false, "romfs:/font.dif", &fontSize);
     }
-    const char *status = !supported ? "Only European consoles are supported."
-                       : !home ? "Can't read the HOME Menu's files."
-                       : !hudBase || !fontData ? "This HOME Menu version isn't supported." : "";
+    const char *status = region == CFG_REGION_JPN ? "Japan isn't supported yet."
+                       : region == CFG_REGION_USA ? "US support is coming soon."
+                       : !supported ? "Only EU consoles are supported."
+                       : !home ? "Can't read the HOME Menu files."
+                       : !hudBase || !fontData ? "This HOME Menu isn't supported." : "";
     supported = supported && hudBase && fontData;
     hudReady = supported && statusSpritesBuild(&sprites, hudBase, hudSize, fontData, fontSize) && hudAtlas();
 
@@ -740,7 +748,7 @@ int main(void)
             // nothing to do: the status already says why
         } else if (save && values[OPT_CLOCK] == 2 && values[OPT_DATE] == 0) {
             // "29pm 100%" pushes the clock 20 px left, into a full-length date.
-            status = "am/pm needs a shorter Date setting."; statusColor = RGB(0xE0301A);
+            status = "am/pm needs a shorter Date."; statusColor = RGB(0xE0301A);
         } else if (save) {
             draw(top, bottom, cursor, "Saving...", RGB(0x8C8466));
             if (!install()) {
