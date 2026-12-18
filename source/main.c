@@ -22,7 +22,7 @@ typedef struct {
     const char *choices[5];
 } Option;
 
-enum { OPT_PERCENT, OPT_ICON, OPT_CLOCK, OPT_ZERO, OPT_DATE, OPT_WALKCOIN, OPT_SPEED, NUM_OPTIONS };
+enum { OPT_PERCENT, OPT_ICON, OPT_CLOCK, OPT_ZERO, OPT_DATE, OPT_WALKCOIN, OPT_SPEED, OPT_COLON, NUM_OPTIONS };
 
 static const Option options[NUM_OPTIONS] = {
     [OPT_PERCENT]  = { "Battery %",        2, { "Off", "On" } },
@@ -32,6 +32,7 @@ static const Option options[NUM_OPTIONS] = {
     [OPT_DATE]     = { "Date",             4, { "Default", "No weekday", "Weekday only", "Hidden" } },
     [OPT_WALKCOIN] = { "Steps/coins",      4, { "Alternate", "Steps only", "Coins only", "Hidden" } },
     [OPT_SPEED]    = { "Steps/coins swap", 3, { "Every 6s", "Every 12s", "Every 24s" } },
+    [OPT_COLON]    = { "Clock colon",      2, { "Blinks", "Always on" } },
 };
 
 static int values[NUM_OPTIONS];
@@ -42,9 +43,10 @@ static void loadConfig(void)
     if (!f) return;
     char line[128] = "";
     if (fgets(line, sizeof line, f)) {
-        int v[NUM_OPTIONS], n = sscanf(line, "v2 %d %d %d %d %d %d %d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6]);
+        int v[NUM_OPTIONS] = { 0 }, n = sscanf(line, "v2 %d %d %d %d %d %d %d %d", &v[0], &v[1], &v[2], &v[3], &v[4],
+                                                &v[5], &v[6], &v[7]);
         int mask;
-        if (n == NUM_OPTIONS) {
+        if (n >= OPT_COLON) {  // files saved before "Clock colon" existed have one value fewer
             for (int i = 0; i < NUM_OPTIONS; i++)
                 values[i] = v[i] >= 0 && v[i] < options[i].count ? v[i] : 0;
         } else if (sscanf(line, "%d", &mask) == 1) {  // v0.1: bit 1 = battery %, 2 = icon, 4 = 12-hour
@@ -167,11 +169,12 @@ static bool installCode(void)
 {
     remove(TITLE_DIR "/code.ips");
     remove(TITLE_DIR "/exheader.bin");
-    const char *parts[3];
+    const char *parts[4];
     int n = 0;
     if (values[OPT_PERCENT]) parts[n++] = "romfs:/code/percent.ips";
     if (values[OPT_ICON])    parts[n++] = "romfs:/code/icon.ips";
     if (values[OPT_CLOCK])   parts[n++] = "romfs:/code/hour12.ips";
+    if (values[OPT_COLON])   parts[n++] = "romfs:/code/colon.ips";
     if (!n) return true;
 
     FILE *f = fopen(TITLE_DIR "/code.ips", "wb");
@@ -264,6 +267,7 @@ static const char *help[NUM_OPTIONS] = {
     [OPT_DATE]     = "How much of the date to show.",
     [OPT_WALKCOIN] = "Which counter to show: steps, Play Coins or both in turn.",
     [OPT_SPEED]    = "How often steps and Play Coins take turns.",
+    [OPT_COLON]    = "Stop the colon between hours and minutes blinking.",
 };
 
 // --- Drawing ---------------------------------------------------------------------------------------
@@ -634,7 +638,7 @@ static void drawStatusBar(void)
     }
     hudText(date, 181 + dx, 273 + dx, 2);
     hudText(hour, 278 + dx, 298 + dx, 2);  // T_TimeL_00 is right-aligned: "2:34", not "2 :34"
-    if (osGetTime() % 1000 < 500) hudText(":", 296 + dx, 303 + dx, 1);  // the colon blinks
+    if (values[OPT_COLON] || t->tm_sec % 2 == 0) hudText(":", 296 + dx, 303 + dx, 1);  // shown on even seconds
     hudText(minutes, 305 + dx, 368, 0);
     // Bars: the system's level, or with "25% per bar" one bar for each full 25% (statusbatteryicon.s).
     int level = live.batteryLevel;

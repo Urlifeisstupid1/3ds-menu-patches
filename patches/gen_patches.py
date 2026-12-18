@@ -65,6 +65,9 @@ SWAPS = {
     # The clock checks the time once a second but only redraws the minutes text when the minute changes.
     # "b 0xEF4D4" -> "b 0xEF36C": redraw it every second, so the % catches up within a second.
     "percent": [(0x0EF3EC, 0xEAFFFFDE)],
+    # The colon is hidden on odd seconds by clearing its visible bit: "and r1, r1, #0xFE" -> "orr r1, r1, #1".
+    # Only the colon's flags pass through here; the same odd/even test still drives the battery animation.
+    "colon": [(0x17CC84, 0xE3811001)],
 }
 
 
@@ -74,10 +77,11 @@ def build_code():
     for name, src, subs, hooks in CODE:
         body = assemble(src, subs)
         records = b"".join(ips_record(h, branch_link(slot - h)) for h in hooks) + ips_record(slot, body)
-        records += b"".join(ips_record(o, struct.pack("<I", w)) for o, w in SWAPS.get(name, []))
         open(f"{OUT}/code/{name}.ips", "wb").write(records)
         slot += len(body)
     assert slot <= FREE_END, "code tweaks don't fit"
+    for name, swaps in SWAPS.items():
+        open(f"{OUT}/code/{name}.ips", "ab").write(b"".join(ips_record(o, struct.pack("<I", w)) for o, w in swaps))
     exh = bytearray(open("extheader_E.bin", "rb").read())
     for start in (0x250, 0x650):  # service lists in the exheader and its access descriptor
         for i in range(start, start + 0x100, 8):

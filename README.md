@@ -22,6 +22,7 @@ Tweaks:
 | Date | Default, No weekday (`13/12`), Weekday only (`Sun`), Hidden |
 | Steps/coins | Alternate, Steps only, Coins only, Hidden |
 | Steps/coins swap | Every 6 s, 12 s or 24 s |
+| Clock colon | Blinks, Always on |
 
 Installing any of these also fixes the missing gap between the date and the clock (`(Sun)23:29`) that
 the battery % layout caused.
