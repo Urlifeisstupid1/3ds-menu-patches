@@ -180,21 +180,25 @@ static void buildIcons(StatusSprites *s, const uint8_t *hud, size_t size)
     free(sym.px);
     free(bars.px);
 
-    // Mode pill: white rim, then the blue pill shaded like its texture's middle column, top to bottom.
-    static const int rim[18] = { 6, 4, 3, 2, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1, 2, 3, 4, 6 };  // round ends
-    static const int body[18] = { 95, 6, 5, 3, 3, 2, 1, 1, 1, 1, 1, 1, 2, 3, 3, 5, 6, 95 };
-    Pic shade = layoutTexture(hud, size, "HudNetModeL_00.bclim"), pill = picNew(95, 18);
-    for (int y = 0; y < 18 && pill.px && shade.h >= 16; y++)
-        for (int x = 0; x < 95; x++) {
-            int in = x < 95 - x ? x : 94 - x;  // distance from the nearer end
-            if (in < rim[y]) continue;
-            PX(pill, x, y) = RGBA32(255, 255, 255, 200);
-            if (in < body[y]) continue;
-            double f = 0.75 + 0.25 * CH(PX(shade, shade.w / 2, y - 1), 0) / 255;
-            PX(pill, x, y) = RGBA32((int)(0x51 * f), (int)(0xBB * f), (int)(0xED * f), 255);
+    // Mode pill, as the layout draws it: P_NetModeBase_00 (white at 200/255) with P_NetMode_00 (blue,
+    // 1 px smaller each side) on it. The texture is the pill's left end; its last column stretches across
+    // the middle and the right end mirrors it. The blue is shaded by the texture's middle column.
+    // shortcut: 90 px wide as measured for "Internet" on an EU console (the layout says 110; the HOME
+    // Menu resizes it), check other languages' widths when translating.
+    enum { PW = 90 };
+    Pic cap = layoutTexture(hud, size, "HudNetModeL_00.bclim"), pill = picNew(PW, 18);
+    for (int y = 0; y < 18 && pill.px && cap.w == 8 && cap.h == 16; y++)
+        for (int x = 0; x < PW; x++) {
+            int bx = x < 8 ? x : x >= PW - 8 ? PW - 1 - x : 7;
+            PX(pill, x, y) = RGBA32(255, 255, 255, CH(PX(cap, bx, y * 16 / 18), 3) * 200 / 255);
+            if (x < 1 || x > PW - 2 || y < 1 || y > 16) continue;
+            int ix = x - 1, cx = ix < 8 ? ix : ix >= PW - 10 ? PW - 3 - ix : 7;
+            double f = 0.75 + 0.25 * CH(PX(cap, 7, y - 1), 0) / 255;
+            blend(pill, x, y, RGBA32((int)(0x51 * f), (int)(0xBB * f), (int)(0xED * f), 255), CH(PX(cap, cx, y - 1), 3));
         }
-    s->icon[SB_PILL] = pill;  // at (24, 1)
-    free(shade.px);
+    if (cap.w != 8 || cap.h != 16) { free(pill.px); pill.px = NULL; }  // not the texture this was made for
+    s->icon[SB_PILL] = pill;  // at (25, 1)
+    free(cap.px);
 
     // Steps and Play Coins: 20x20 from the middle of the mirrored 32x32 texture.
     Pic half = layoutTexture(hud, size, "HudWalk_W_00.bclim"), full = mirror(half, false);

@@ -585,8 +585,8 @@ static void drawStatusBar(void)
 
     hudImage(SB_SIGNAL0 + (live.signal > 3 ? 3 : live.signal), 0, 1);
     if (live.online) {
-        hudImage(SB_PILL, 24, 1);
-        textMid("Internet", 71.5f, 1, 18, 0.4f, RGB(0xFFFFFF), C2D_AlignCenter);  // the system font, as there
+        hudImage(SB_PILL, 25, 1);
+        textMid("Internet", 70, 2, 16, 0.4f, RGB(0xFFFFFF), C2D_AlignCenter);  // the system font, as there
     }
     // Steps and Play Coins take turns every 6, 12 or 24 s, unless one is chosen.
     int mode = values[OPT_WALKCOIN];
