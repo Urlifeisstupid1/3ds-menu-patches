@@ -144,6 +144,17 @@ static Pic tint(Pic m, uint32_t color, uint32_t edge)
     return p;
 }
 
+// Colours a picture as a layout material does: each pixel's brightness picks between the material's
+// black and white colours (0xRRGGBBAA), so a white glyph with a dark edge can come out dark with no edge.
+static void material(Pic p, uint32_t black, uint32_t white)
+{
+    for (int i = 0; p.px && i < p.w * p.h; i++) {
+        int l = CH(p.px[i], 0), c[4];
+        for (int k = 0; k < 4; k++) c[k] = (CH(black, k) * (255 - l) + CH(white, k) * l + 127) / 255;
+        p.px[i] = RGBA32(c[0], c[1], c[2], (c[3] * CH(p.px[i], 3) + 127) / 255);
+    }
+}
+
 static void buildIcons(StatusSprites *s, const uint8_t *hud, size_t size)
 {
     // Signal: symbol (6x16, the middle of an 8 px texture) and 0 to 3 bars, blue with a white edge.
@@ -188,6 +199,7 @@ static void buildIcons(StatusSprites *s, const uint8_t *hud, size_t size)
     // Steps and Play Coins: 20x20 from the middle of the mirrored 32x32 texture.
     Pic half = layoutTexture(hud, size, "HudWalk_W_00.bclim"), full = mirror(half, false);
     s->icon[SB_WALK] = crop(full, 6, 6, 26, 26);
+    material(s->icon[SB_WALK], 0xFFFFFF00, 0x3C3C3CFF);  // P_Walk_00's material
     free(half.px); free(full.px);
     half = layoutTexture(hud, size, "HudCoin_W_00.bclim"); full = mirror(half, false);
     Pic coin = crop(full, 6, 6, 26, 26);
@@ -261,6 +273,7 @@ static void buildGlyphs(StatusSprites *s, const uint8_t *f, size_t size)
                 if (x0 + x < sw && y0 + y < sh && texel(f + data + (size_t)page * sheetSize, sheetSize, sw, fmt, x0 + x, y0 + y, &l, &a))
                     PX(p, x, y) = RGBA32(l, l, l, a);
             }
+        material(p, 0xFFFFFF00, 0x323232FF);  // the status bar texts' material (T_Date_00 and the others)
         s->glyph[c - 32] = (HudGlyph){ p, (int8_t)e[0], e[2] };
     }
 }
