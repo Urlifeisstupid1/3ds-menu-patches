@@ -1,7 +1,8 @@
 # Menu Tweaks
 
 > **⚠️ Europe only.** Menu Tweaks works only on **European (EUR) 3DS consoles** running system version **11.17**.
-> It will refuse to run on US, Japanese or other consoles. See [Help wanted: US and Japanese versions](#help-wanted-us-and-japanese-versions).
+> It won't change anything on US, Japanese or other consoles. US support is in progress; for Japanese, see
+> [Help wanted: Japanese version](#help-wanted-japanese-version).
 
 ## What is this?
 
@@ -95,23 +96,22 @@ Needs [armips](https://github.com/Kingcom/armips) on PATH, Python 3, and devkitA
 | `romfs/` | generated files bundled into the app |
 | `meta/` | CIA icon, banner, banner sound and makerom settings |
 
-## Help wanted: US and Japanese versions
+## Help wanted: Japanese version
 
-The patches modify the HOME Menu's code at exact locations, and those locations are different in the
-US and Japanese HOME Menus. To make US and JPN versions I need these files dumped from a console of that
-region, on system version **11.17**:
+The patches modify the HOME Menu's code at exact locations, and those locations are different in each
+region's HOME Menu. US support is in progress. To make a Japanese version I need the **decrypted HOME Menu**
+from a Japanese console on system version **11.17**. With GodMode9:
 
-1. The **decrypted HOME Menu code** (`.code`)
-2. The **decrypted exheader** (`DecryptedExHeader.bin`)
-3. From the HOME Menu's romfs: **`hud_LZ.bin`** and the **`font/Hud*.bcfnt`** files
+1. Hold **START** while powering on to open GodMode9.
+2. Go to `[1:] SYSNAND CTRNAND` → `title` → `00040030` → `00008202` → `content`.
+3. Press A on the `.app` file (the biggest, if there are several), then **NCCH image options…** →
+   **Decrypt file (0:/gm9/out)**.
+4. The decrypted file is in `gm9/out/` on the SD card.
 
-All of them can be dumped with GodMode9: in `[1:] SYSNAND CTRNAND` → `title` → `00040030` → `00008f02` (US)
-or `00008202` (JPN) → `content`, press A on the `.app` file and use **NCCH image options**
-(*Extract .code*, and *Mount image to drive* for the exheader and romfs). There is also a
-[guide for dumping the HOME Menu](https://3ds.codeberg.page/homemenu/).
+There is also a [guide for dumping the HOME Menu](https://3ds.codeberg.page/homemenu/).
 
 If you're willing to help, **I'd really appreciate a message on Discord: `@urlifeisstupid_alt`**.
-Please don't upload these files publicly: they're Nintendo's code. Send them privately instead.
+Please don't upload this file publicly: it's Nintendo's. Send it privately instead.
 
 ## Credits
 
