@@ -114,6 +114,52 @@ static uint8_t *applyDiff(const uint8_t *src, size_t srcSize, const uint8_t *dif
     return out;
 }
 
+// The text of one label in an MSBT message file, as UTF-16 (status bar texts are plain, without tags).
+// Returns its length, or -1 if the label is missing or the file is broken.
+static int msbtText(const uint8_t *m, size_t size, const char *label, uint16_t *out, int max)
+{
+    const uint8_t *lbl = NULL, *txt = NULL;
+    uint32_t lblSize = 0, txtSize = 0;
+    if (size < 0x20 || memcmp(m, "MsgStdBn", 8)) return -1;
+    for (size_t pos = 0x20; pos + 16 <= size;) {
+        uint32_t n;
+        memcpy(&n, m + pos + 4, 4);
+        if (n > size - pos - 16) return -1;
+        if (!memcmp(m + pos, "LBL1", 4)) { lbl = m + pos + 16; lblSize = n; }
+        if (!memcmp(m + pos, "TXT2", 4)) { txt = m + pos + 16; txtSize = n; }
+        pos = (pos + 16 + n + 15) & ~(size_t)15;
+    }
+    if (!lbl || !txt || lblSize < 4 || txtSize < 4) return -1;
+    uint32_t buckets, count, index = UINT32_MAX;
+    memcpy(&buckets, lbl, 4);
+    size_t len = strlen(label);
+    for (uint32_t b = 0; b < buckets && 12 + 8 * (size_t)b <= lblSize && index == UINT32_MAX; b++) {
+        uint32_t n, off;
+        memcpy(&n, lbl + 4 + 8 * b, 4);
+        memcpy(&off, lbl + 8 + 8 * b, 4);
+        for (uint32_t k = 0; k < n && off < lblSize; k++) {
+            uint8_t l = lbl[off];
+            if (off + 1 + l + 4 > lblSize) return -1;
+            if (l == len && !memcmp(lbl + off + 1, label, len)) { memcpy(&index, lbl + off + 1 + l, 4); break; }
+            off += 1 + l + 4;
+        }
+    }
+    memcpy(&count, txt, 4);
+    if (index >= count || 8 + 4 * (size_t)index > txtSize) return -1;
+    uint32_t start, end = txtSize;
+    memcpy(&start, txt + 4 + 4 * index, 4);
+    if (index + 1 < count) memcpy(&end, txt + 8 + 4 * index, 4);
+    if (start > end || end > txtSize) return -1;
+    int n = 0;
+    for (uint32_t i = start; i + 1 < end && n < max - 1; i += 2) {
+        uint16_t c = txt[i] | txt[i + 1] << 8;
+        if (!c) break;
+        out[n++] = c;
+    }
+    out[n] = 0;
+    return n;
+}
+
 // Applies a patch list ([u32 offset][u32 length][bytes] ...). Rejects patches outside the data.
 static bool applyPatch(uint8_t *data, size_t size, const uint8_t *pat, size_t patSize)
 {
