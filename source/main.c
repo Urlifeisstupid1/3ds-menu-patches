@@ -651,6 +651,26 @@ static int readCoins(void)
     return read == sizeof coins ? coins : -1;
 }
 
+// Steps since midnight, as the HOME Menu counts them (its 0xEF1EC): 24 hours of history from midnight,
+// added up, at most 99999. Not PTMU_GetStepHistory: libctru starts it at the current time and maps only
+// half the buffer, so it reads 0.
+static u32 stepsToday(time_t now)
+{
+    u16 hours[24] = { 0 };
+    u64 midnight = (u64)((now - 946684800) / 86400) * 86400 * 1000;  // ms since 2000, local time
+    u32 *cmd = getThreadCommandBuffer();
+    cmd[0] = IPC_MakeHeader(0xB, 3, 2);
+    cmd[1] = 24;
+    cmd[2] = (u32)midnight;
+    cmd[3] = (u32)(midnight >> 32);
+    cmd[4] = IPC_Desc_Buffer(sizeof hours, IPC_BUFFER_W);
+    cmd[5] = (u32)hours;
+    if (R_FAILED(svcSendSyncRequest(*ptmuGetSessionHandle())) || R_FAILED(cmd[1])) return 0;
+    u32 steps = 0;
+    for (int i = 0; i < 24; i++) steps += hours[i];
+    return steps > 99999 ? 99999 : steps;
+}
+
 static void readLive(void)
 {
     time_t now = time(NULL);
@@ -669,12 +689,7 @@ static void readLive(void)
     u8 level = 0, percent = 0;
     if (ptmOk && R_SUCCEEDED(PTMU_GetBatteryLevel(&level))) live.batteryLevel = level;
     live.percent = mcuOk && R_SUCCEEDED(MCUHWC_GetBatteryLevel(&percent)) ? (percent > 100 ? 100 : percent) : -1;
-    // Steps since midnight: the hourly history, back to the start of today.
-    u16 hours[24] = { 0 };
-    live.steps = 0;
-    if (ptmOk && R_SUCCEEDED(PTMU_GetStepHistory(live.time.tm_hour + 1, hours)))
-        for (int i = 0; i <= live.time.tm_hour; i++) live.steps += hours[i];
-    if (live.steps > 99999) live.steps = 99999;
+    live.steps = ptmOk ? stepsToday(now) : 0;
 }
 
 // The status bar as the HOME Menu will draw it with these settings, from the console's real state.

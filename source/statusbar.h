@@ -171,10 +171,10 @@ static void buildIcons(StatusSprites *s, const uint8_t *hud, size_t size)
 {
     // Signal: symbol (6x16, the middle of an 8 px texture) and 0 to 3 bars, in the mode's colour with a
     // white edge. P_NetAntL/R_00's TEV picks the colour from the material's colours by the mode: buffer
-    // colour (Internet), konst 1 (StreetPass), 3 (Local), 2 (Enabled), 0 (Disabled, which also swaps the
-    // symbol for HudNetAtnL_12 and shows no bars).
+    // colour (Internet), konst 1 (StreetPass), 3 (Local), 2 (Enabled), 0 (Disabled, which shows the crossed
+    // box HudNetAtnR_12 where the bars go).
     static const uint32_t antenna[NET_MODES] = { 0x28B4F0FF, 0x50DC3CFF, 0xF0783CFF, 0x787878FF, 0x808080FF };
-    Pic sym = layoutTexture(hud, size, "HudNetAtnL_10.bclim"), off = layoutTexture(hud, size, "HudNetAtnL_12.bclim"),
+    Pic sym = layoutTexture(hud, size, "HudNetAtnL_10.bclim"), off = layoutTexture(hud, size, "HudNetAtnR_12.bclim"),
         bars = layoutTexture(hud, size, "HudNetAtnR_10.bclim");
     int ends[3], n = 0;
     for (int x = 0; x < bars.w && n < 3; x++) {
@@ -185,12 +185,13 @@ static void buildIcons(StatusSprites *s, const uint8_t *hud, size_t size)
         }
         if (on && !next) ends[n++] = x + 1;  // right edge of each bar
     }
-    for (int k = 0; k < 4 + NET_MODES && sym.px && off.px && off.w == sym.w && n == 3; k++) {
+    for (int k = 0; k < 4 + NET_MODES && sym.px && off.px && off.w <= 18 && off.h == 16 && n == 3; k++) {
         int mode = k < SB_ANTENNA ? NET_INTERNET : k - SB_ANTENNA, nbars = k < SB_ANTENNA ? k : 0;
-        Pic m = picNew(25, 18), src = mode == NET_DISABLED ? off : sym;
+        Pic m = picNew(25, 18);
         for (int y = 0; y < 16 && m.px; y++) {
-            for (int x = 1; x < 7; x++) PX(m, x, y + 1) = PX(src, x, y);
+            for (int x = 1; x < 7; x++) PX(m, x, y + 1) = PX(sym, x, y);
             for (int x = 0; x < (nbars ? ends[nbars - 1] : 0); x++) PX(m, x + 7, y + 1) = PX(bars, x, y);
+            for (int x = 0; mode == NET_DISABLED && x < off.w; x++) PX(m, x + 7, y + 1) = PX(off, x, y);
         }
         s->icon[k] = tint(m, antenna[mode], RGBA32(255, 255, 255, 255));  // at (0, 1)
         free(m.px);
