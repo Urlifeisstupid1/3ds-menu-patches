@@ -3,6 +3,7 @@
 // halves, the layout's colours) and every ASCII character. Plain C, testable on a PC.
 #pragma once
 #include <stdbool.h>
+#include <math.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -113,12 +114,14 @@ static Pic mirror(Pic s, bool down)
 
 static int div255(int v) { v += 128; return ((v >> 8) + v) >> 8; }
 
-// Paints colour c over pixel (x, y) with coverage m (0..255), every channel blended (as PIL's paste).
+// Paints colour c (its alpha ignored) over pixel (x, y) with coverage m (0..255), as the GPU does: a
+// transparent pixel takes c's colour, not a mix with its own black (that made grey edges).
 static void blend(Pic p, int x, int y, uint32_t c, int m)
 {
-    uint32_t d = PX(p, x, y), out = 0;
-    for (int k = 0; k < 4; k++) out |= (uint32_t)div255(CH(d, k) * (255 - m) + CH(c, k) * m) << (24 - 8 * k);
-    PX(p, x, y) = out;
+    uint32_t d = PX(p, x, y);
+    int da = div255(CH(d, 3) * (255 - m)), a = m + da, o[3];
+    for (int k = 0; k < 3; k++) o[k] = a ? (CH(c, k) * m + CH(d, k) * da + a / 2) / a : 0;
+    PX(p, x, y) = RGBA32(o[0], o[1], o[2], a);
 }
 
 static int alphaAt(Pic m, int x, int y)
@@ -182,10 +185,11 @@ static void buildIcons(StatusSprites *s, const uint8_t *hud, size_t size)
 
     // Mode pill, as the layout draws it: P_NetModeBase_00 (white at 200/255) with P_NetMode_00 (blue,
     // 1 px smaller each side) on it. The texture is the pill's left end; its last column stretches across
-    // the middle and the right end mirrors it. The blue is shaded by the texture's middle column.
-    // shortcut: 90 px wide as measured for "Internet" on an EU console (the layout says 110; the HOME
+    // the middle and the right end mirrors it. The blue (51bbed) varies only +-7% with the texture's
+    // brightness, as on a real console.
+    // shortcut: 95 px wide as measured for "Internet" on an EU console (the layout says 110; the HOME
     // Menu resizes it), check other languages' widths when translating.
-    enum { PW = 90 };
+    enum { PW = 95 };
     Pic cap = layoutTexture(hud, size, "HudNetModeL_00.bclim"), pill = picNew(PW, 18);
     for (int y = 0; y < 18 && pill.px && cap.w == 8 && cap.h == 16; y++)
         for (int x = 0; x < PW; x++) {
@@ -193,11 +197,11 @@ static void buildIcons(StatusSprites *s, const uint8_t *hud, size_t size)
             PX(pill, x, y) = RGBA32(255, 255, 255, CH(PX(cap, bx, y * 16 / 18), 3) * 200 / 255);
             if (x < 1 || x > PW - 2 || y < 1 || y > 16) continue;
             int ix = x - 1, cx = ix < 8 ? ix : ix >= PW - 10 ? PW - 3 - ix : 7;
-            double f = 0.75 + 0.25 * CH(PX(cap, 7, y - 1), 0) / 255;
-            blend(pill, x, y, RGBA32((int)(0x51 * f), (int)(0xBB * f), (int)(0xED * f), 255), CH(PX(cap, cx, y - 1), 3));
+            double f = 0.92 + 0.14 * CH(PX(cap, 7, y - 1), 0) / 255;
+            blend(pill, x, y, RGBA32((int)(0x51 * f), (int)fmin(255, 0xBB * f), (int)fmin(255, 0xED * f), 255), CH(PX(cap, cx, y - 1), 3));
         }
     if (cap.w != 8 || cap.h != 16) { free(pill.px); pill.px = NULL; }  // not the texture this was made for
-    s->icon[SB_PILL] = pill;  // at (25, 1)
+    s->icon[SB_PILL] = pill;  // at (24, 1)
     free(cap.px);
 
     // Steps and Play Coins: 20x20 from the middle of the mirrored 32x32 texture.
@@ -221,33 +225,38 @@ static void buildIcons(StatusSprites *s, const uint8_t *hud, size_t size)
         }
     s->icon[SB_COIN] = coin;
 
-    // Battery, matched to a real EU console: the frame's top half mirrored down (HudBatBase_01): dark
-    // outline and nub, light ring. 0 to 4 bars (HudBat_02, the last one orange) over a light well,
-    // lightened by HudBatLgt_01's highlight; the 1 px gaps a faint grey (P_BatF_00's 919191 at 25%).
+    // Battery, matched pixel for pixel to a real EU console's screen: the frame is HudBatBase_01's top
+    // half mirrored down with its brightness inverted (dark ring, light inside, a dark nub). 0 to 4 bars
+    // (HudBat_02, the last one orange) shaded row by row by HudBatLgt_01's highlight; gaps unlit.
     half = layoutTexture(hud, size, "HudBatBase_01.bclim"); full = mirror(half, true);
     Pic shell = crop(full, 0, 6, 32, 26), cells = layoutTexture(hud, size, "HudBat_02.bclim");
     Pic light = layoutTexture(hud, size, "HudBatLgt_01.bclim");
     free(half.px); free(full.px);
-    const uint32_t dark = RGBA32(0x32, 0x32, 0x32, 255), well = RGBA32(0xF0, 0xF0, 0xF0, 255);
+    static const int dark[3] = { 0x32, 0x32, 0x32 }, well[3] = { 0xD4, 0xFF, 0xFF };
     for (int y = 0; y < shell.h && shell.px; y++)
         for (int x = 0; x < shell.w; x++) {
             uint32_t v = PX(shell, x, y);
-            int l = CH(v, 0), a = CH(v, 3), c[3];
-            bool inside = x >= 7 && x <= 27 && y >= 4 && y <= 15;
-            for (int k = 0; k < 3; k++) c[k] = inside ? CH(well, k) : x < 4 || !l ? CH(dark, k) : 255;
-            PX(shell, x, y) = RGBA32(c[0], c[1], c[2], a);
+            int l = CH(v, 0), c[3];
+            for (int k = 0; k < 3; k++) c[k] = (well[k] * (255 - l) + dark[k] * l + 127) / 255;
+            PX(shell, x, y) = RGBA32(c[0], c[1], c[2], CH(v, 3));
         }
+    // Fill colours at the highlight's least (0x6E) and most (0xE2): blue measured, orange scaled alike.
+    static const int lo[2][3] = { { 0x1C, 0x95, 0xD9 }, { 0xD0, 0x6A, 0x37 } }, hi[2][3] = { { 0x56, 0xEE, 0xFF }, { 0xFF, 0xB4, 0x82 } };
     static const int lit[5] = { 0, 5, 10, 14, 19 };  // round(19 * n / 4)
     for (int k = 0; k < 5 && shell.px && cells.w >= 16 && cells.h >= 8 && light.w >= 8 && light.h >= 8; k++) {
         Pic bat = crop(shell, 0, 0, 32, 20);
-        for (int y = 0; y < 10 && bat.px; y++)
+        int o = k == 1;
+        for (int y = 0; y < 10 && bat.px; y++) {
+            int row = (int)floor((-0.125 + 1.25 * (y + 0.5) / 10) * 8);  // P_BatF_01's texture coordinates
+            int g = CH(PX(light, 7, row < 0 ? 0 : row > 7 ? 7 : row), 3);
+            int t = g <= 0x6E ? 0 : g >= 0xE2 ? 255 : (g - 0x6E) * 255 / (0xE2 - 0x6E);
             for (int x = 0; x < lit[k]; x++) {
-                uint32_t c = k == 1 ? RGBA32(0xF5, 0x7D, 0x41, 255) : RGBA32(0x23, 0xAA, 0xE6, 255);
-                PX(bat, 8 + x, 5 + y) = c;
-                blend(bat, 8 + x, 5 + y, RGBA32(255, 255, 255, 255), CH(PX(light, 7, y * 8 / 10), 3) / 5);
-                // cells tiled to 19 wide, stretched from 8 to 10 tall
-                if (!CH(PX(cells, x % 16, (2 * y + 1) * 8 / 20), 3)) blend(bat, 8 + x, 5 + y, RGBA32(0x91, 0x91, 0x91, 255), 64);
+                // cells tiled to 19 wide, stretched from 8 to 10 tall; a gap shows the unlit colour
+                int on = CH(PX(cells, x % 16, (2 * y + 1) * 8 / 20), 3) ? t : 0, c[3];
+                for (int i = 0; i < 3; i++) c[i] = (lo[o][i] * (255 - on) + hi[o][i] * on + 127) / 255;
+                PX(bat, 8 + x, 5 + y) = RGBA32(c[0], c[1], c[2], 255);
             }
+        }
         s->icon[SB_BATTERY0 + k] = bat;  // at (368, 0)
     }
     free(shell.px);
