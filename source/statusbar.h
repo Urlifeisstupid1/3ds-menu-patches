@@ -221,25 +221,38 @@ static void buildIcons(StatusSprites *s, const uint8_t *hud, size_t size)
         }
     s->icon[SB_COIN] = coin;
 
-    // Battery: the top half, mirrored down; 0 to 4 bars lit over a dark well (the last bar orange).
+    // Battery, matched to a real EU console: the frame's top half mirrored down (HudBatBase_01): dark
+    // outline and nub, light ring. 0 to 4 bars (HudBat_02, the last one orange) over a light well,
+    // lightened by HudBatLgt_01's highlight; the 1 px gaps a faint grey (P_BatF_00's 919191 at 25%).
     half = layoutTexture(hud, size, "HudBatBase_01.bclim"); full = mirror(half, true);
     Pic shell = crop(full, 0, 6, 32, 26), cells = layoutTexture(hud, size, "HudBat_02.bclim");
+    Pic light = layoutTexture(hud, size, "HudBatLgt_01.bclim");
     free(half.px); free(full.px);
+    const uint32_t dark = RGBA32(0x32, 0x32, 0x32, 255), well = RGBA32(0xF0, 0xF0, 0xF0, 255);
+    for (int y = 0; y < shell.h && shell.px; y++)
+        for (int x = 0; x < shell.w; x++) {
+            uint32_t v = PX(shell, x, y);
+            int l = CH(v, 0), a = CH(v, 3), c[3];
+            bool inside = x >= 7 && x <= 27 && y >= 4 && y <= 15;
+            for (int k = 0; k < 3; k++) c[k] = inside ? CH(well, k) : x < 4 || !l ? CH(dark, k) : 255;
+            PX(shell, x, y) = RGBA32(c[0], c[1], c[2], a);
+        }
     static const int lit[5] = { 0, 5, 10, 14, 19 };  // round(19 * n / 4)
-    for (int k = 0; k < 5 && shell.px && cells.w >= 16 && cells.h >= 8; k++) {
+    for (int k = 0; k < 5 && shell.px && cells.w >= 16 && cells.h >= 8 && light.w >= 8 && light.h >= 8; k++) {
         Pic bat = crop(shell, 0, 0, 32, 20);
         for (int y = 0; y < 10 && bat.px; y++)
-            for (int x = 0; x < 19; x++) {
-                PX(bat, 8 + x, 5 + y) = RGBA32(0x32, 0x32, 0x32, 255);
-                // cells tiled to 19 wide, stretched from 8 to 10 tall
-                int m = CH(PX(cells, x % 16, (2 * y + 1) * 8 / 20), 3);
+            for (int x = 0; x < lit[k]; x++) {
                 uint32_t c = k == 1 ? RGBA32(0xF5, 0x7D, 0x41, 255) : RGBA32(0x23, 0xAA, 0xE6, 255);
-                if (x < lit[k]) blend(bat, 8 + x, 5 + y, c, m);
+                PX(bat, 8 + x, 5 + y) = c;
+                blend(bat, 8 + x, 5 + y, RGBA32(255, 255, 255, 255), CH(PX(light, 7, y * 8 / 10), 3) / 5);
+                // cells tiled to 19 wide, stretched from 8 to 10 tall
+                if (!CH(PX(cells, x % 16, (2 * y + 1) * 8 / 20), 3)) blend(bat, 8 + x, 5 + y, RGBA32(0x91, 0x91, 0x91, 255), 64);
             }
         s->icon[SB_BATTERY0 + k] = bat;  // at (368, 0)
     }
     free(shell.px);
     free(cells.px);
+    free(light.px);
 }
 
 // Every ASCII character of the status bar font: the glyph's cell, its left offset and advance.
