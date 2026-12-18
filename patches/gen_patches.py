@@ -26,6 +26,7 @@ os.chdir(HERE)  # the .s files include "src/..." relative to here
 OUT = os.path.join(HERE, "../romfs")
 AMPM_WIDTH = 20  # width of "pm" in the status bar font (p 8 + m 12), checked in build_font
 FREE_START, FREE_END = 0x20560C, 0x206000  # free space at the end of .text in the EU HOME Menu
+BSS_END = 0x3827F0  # .data at 0x32A000 + 0x170D4, then 0x4171C of .bss (checked against the exheader below)
 
 
 def branch_link(diff):
@@ -51,11 +52,11 @@ def assemble(source, substitutions={}):
 
 # --- code tweaks: (name, source, substitutions, hooks). Each gets its own slot in the free space. ---
 CODE = [
-    # 0xdead0001: a word for each tweak's cached battery reading, in .bss past the 3 x 0x14-byte array at
-    # 0x3412C8 (the old 0x3412D9 and 0x3412E9 were inside it, so the HOME Menu overwrote the cache with 0
-    # and the % showed "Error" until the next reading). Nothing in the code reaches 0x341304-0x342303.
-    ("percent", "src/statusbattery.s", {0xdead0000: 0x33C14C, 0xdead0001: 0x341380}, [0x0EF3A8]),
-    ("icon", "src/statusbatteryicon.s", {0xdead0000: 0x33C14C, 0xdead0001: 0x341384}, [0x0EF584]),
+    # 0xdead0001: a word for each tweak's cached battery reading, in 8 bytes added to the end of .bss (see
+    # build_code), which nothing in the HOME Menu knows of. Words inside its own .bss (0x3412D9, then 0x341380)
+    # were overwritten by the HOME Menu: "Error", then "100%" while an app was suspended.
+    ("percent", "src/statusbattery.s", {0xdead0000: 0x33C14C, 0xdead0001: BSS_END}, [0x0EF3A8]),
+    ("icon", "src/statusbatteryicon.s", {0xdead0000: 0x33C14C, 0xdead0001: BSS_END + 4}, [0x0EF584]),
     # The formatter's %H ("%2d") and %I ("%02d") both print the 0-23 hour; send both through hour12.
     ("hour12", "src/hour12.s", {}, [0x13B41C, 0x13B45C]),
 ]
@@ -89,6 +90,9 @@ def build_code():
                 exh[i:i+8] = b"mcu::HWC"  # battery level comes from the MCU
                 break
     struct.pack_into("<I", exh, 0x18, slot)  # .text size covers every slot
+    data, size, bss = struct.unpack_from("<I", exh, 0x30)[0], struct.unpack_from("<I", exh, 0x38)[0], struct.unpack_from("<I", exh, 0x3C)[0]
+    assert data + size + bss == BSS_END, hex(data + size + bss)
+    struct.pack_into("<I", exh, 0x3C, bss + 8)  # the two cached battery readings
     open(f"{OUT}/exheader.bin", "wb").write(exh)
 
 
