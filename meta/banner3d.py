@@ -17,7 +17,7 @@ CARDS = [(2 + 42 * k, 46, 2 + 42 * k + CARD, 46 + CARD) for k in range(6)]  # ba
 # screen and never switches from behind the title to in front of it while over the text (check_orbits).
 ORBITS = [(12.53, -0.19, -0.10, 2, 0.0), (12.94, 0.18, 0.32, -1, 1.0), (12.38, 0.24, 0.15, 1, 2.1),
           (12.69, -0.16, 0.36, -2, 3.3), (11.31, 0.21, -0.45, 2, 4.2), (11.12, 0.21, 0.46, -1, 5.3)]
-FRAMES = 600               # one loop (10 s at 60 fps)
+FRAMES = 1500              # one loop (25 s at 60 fps): a turn takes 12.5 or 25 s
 TITLE_SCALE = 0.8          # the title's size, so the orbits fit around it on screen
 
 
@@ -61,14 +61,21 @@ def layout():
     h, k = SHOWN * UNIT / 2, TITLE_SCALE
     bones, spins = [], []
     for n, (R, tilt, roll, turns, start) in enumerate(ORBITS):
+        at = (R * math.sin(start), 0, R * math.cos(start), 0, 0, 0, "ScreenViewpoint")
         bones += [("bone", f"tilt{n}", "banner", 0, -1.0, 0, tilt, 0, roll, "Off"),  # orbit centre: the title's middle
                   ("bone", f"ring{n}", f"tilt{n}", 0, 0, 0, 0, 0, 0, "Off"),
-                  ("bone", f"card{n}", f"ring{n}", R * math.sin(start), 0, R * math.cos(start), 0, 0, 0, "ScreenViewpoint")]
+                  ("bone", f"card{n}", f"ring{n}", *at), ("bone", f"front{n}", f"ring{n}", *at)]
         spins.append(("spin", f"ring{n}", FRAMES, turns))
-    # No background: the HOME Menu's theme shows through. Drawn in this order: cards, then the title,
-    # so back cards end up behind the title and front cards (nearer, drawn first) stay in front of it.
+        # The front copy is shown (scale 1) only while the card is on the near side: z > 0, i.e. cos(angle) > 0.
+        near = [math.cos(start + 2 * math.pi * turns * f / FRAMES) > 0 for f in range(FRAMES + 1)]
+        keys = [(0, int(near[0]))] + [k for f in range(1, FRAMES + 1) if near[f] != near[f - 1]
+                                      for k in ((f - 1, int(near[f - 1])), (f, int(near[f])))]
+        spins.append(("show", f"front{n}", FRAMES, *[v for key in keys for v in key]))
+    # No background: the HOME Menu's theme shows through. The HOME Menu draws the parts in order with no depth
+    # test, so: every card, then the title, then the front copies of the cards that are nearer than the title.
     quads = [rect_quad(f"card{n}", CARDS[n], -h, -h, h, h) for n in range(len(CARDS))]
     quads += [rect_quad("banner", TITLE, *banner_px(128 - 128 * k, 64 - 22 * k, 128 + 128 * k, 64 + 22 * k))]
+    quads += [rect_quad(f"front{n}", CARDS[n], -h, -h, h, h) for n in range(len(CARDS))]
     return bones + quads + spins
 
 

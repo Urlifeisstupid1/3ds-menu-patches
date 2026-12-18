@@ -51,8 +51,9 @@ static class BannerGen
             b.Rotation = new Vector3(F(l[6]), F(l[7]), F(l[8]));
             b.Scale = Vector3.One;
             b.BillboardMode = Enum.Parse<GfxBillboardMode>(l[9]);
-            b.Flags = GfxBoneFlags.IsScaleVolumeOne | GfxBoneFlags.IsScaleUniform | GfxBoneFlags.IsNeededRendering |
+            b.Flags = GfxBoneFlags.IsScaleUniform | GfxBoneFlags.IsNeededRendering |
                       GfxBoneFlags.IsLocalMtxCalculate | GfxBoneFlags.IsWorldMtxCalculate;
+            if (!lines.Any(s => s[0] == "show" && s[1] == b.Name)) b.Flags |= GfxBoneFlags.IsScaleVolumeOne;
             if (b.Rotation == Vector3.Zero && !lines.Any(s => s[0] == "spin" && s[1] == b.Name)) b.Flags |= GfxBoneFlags.IsRotationZero;
             if (b.Translation == Vector3.Zero) b.Flags |= GfxBoneFlags.IsTranslationZero;
             Matrix4x4 local = Matrix4x4.CreateRotationX(b.Rotation.X) * Matrix4x4.CreateRotationY(b.Rotation.Y) *
@@ -107,13 +108,14 @@ static class BannerGen
         if (n > 256) throw new Exception("too many vertices for 8-bit indices");
         vbuf.RawBuffer = vertices.ToArray();
 
-        // Spin: the bone turns around its Y axis `turns` times per loop (negative: the other way). All spins
-        // are in one looping animation.
+        // Animation, one loop with all of these in it:
+        //   spin <bone> <frames> <turns>          the bone turns around its Y axis `turns` times (negative: the other way)
+        //   show <bone> <frames> <frame> <scale>...  the bone's scale goes linearly through these keys (0 hides it)
         GfxAnimation anim = null;
-        foreach (string[] l in lines.Where(l => l[0] == "spin"))
+        foreach (string[] l in lines.Where(l => l[0] == "spin" || l[0] == "show"))
         {
             GfxBone b = bones[l[1]];
-            float frames = F(l[2]), turns = F(l[3]);
+            float frames = F(l[2]);
             var group = model.AnimationsGroup["SkeletalAnimation"];
             var member = Clone((GfxAnimGroupBone)group.Elements["banner"]);
             member.Name = b.Name;
@@ -121,18 +123,29 @@ static class BannerGen
             group.Elements.Add(member);
 
             var t = new GfxAnimTransform();
+            void Keys(GfxFloatKeyFrameGroup k, params (float Frame, float Value)[] keys)
+            {
+                k.StartFrame = 0;
+                k.EndFrame = frames;
+                k.IsLinear = true;
+                k.Quantization = KeyFrameQuantization.StepLinear64;
+                k.PreRepeat = k.PostRepeat = GfxLoopType.Repeat;
+                foreach (var (f, v) in keys) k.KeyFrames.Add(new KeyFrame(f, v, 0, 0));
+            }
             void Constant(GfxFloatKeyFrameGroup k, float v) { k.KeyFrames.Add(new KeyFrame(0, v, 0, 0)); k.EndFrame = frames; }
-            Constant(t.ScaleX, 1); Constant(t.ScaleY, 1); Constant(t.ScaleZ, 1);
             Constant(t.RotationX, b.Rotation.X); Constant(t.RotationZ, b.Rotation.Z);
             Constant(t.TranslationX, b.Translation.X); Constant(t.TranslationY, b.Translation.Y); Constant(t.TranslationZ, b.Translation.Z);
-            GfxFloatKeyFrameGroup spin = t.RotationY;
-            spin.StartFrame = 0;
-            spin.EndFrame = frames;
-            spin.IsLinear = true;
-            spin.Quantization = KeyFrameQuantization.StepLinear64;
-            spin.PreRepeat = spin.PostRepeat = GfxLoopType.Repeat;
-            spin.KeyFrames.Add(new KeyFrame(0, 0, 0, 0));
-            spin.KeyFrames.Add(new KeyFrame(frames, 2 * MathF.PI * turns, 0, 0));
+            if (l[0] == "spin")
+            {
+                Keys(t.RotationY, (0, 0), (frames, 2 * MathF.PI * F(l[3])));
+                Constant(t.ScaleX, 1); Constant(t.ScaleY, 1); Constant(t.ScaleZ, 1);
+            }
+            else
+            {
+                var keys = Enumerable.Range(0, (l.Length - 3) / 2).Select(i => (F(l[3 + 2 * i]), F(l[4 + 2 * i]))).ToArray();
+                Keys(t.ScaleX, keys); Keys(t.ScaleY, keys); Keys(t.ScaleZ, keys);
+                Constant(t.RotationY, b.Rotation.Y);
+            }
 
             if (anim == null)
             {
@@ -140,8 +153,7 @@ static class BannerGen
                 SetField(anim, "Header", new SPICA.Formats.CtrGfx.GfxRevHeader { MagicNumber = 0x4D4E4143 /* CANM */, Revision = 0x05000000 });
                 g.SkeletalAnimations.Add(anim);
             }
-            var elem = new GfxAnimationElement { Name = b.Name, PrimitiveType = GfxPrimitiveType.Transform, Content = t };
-            anim.Elements.Add(elem);
+            anim.Elements.Add(new GfxAnimationElement { Name = b.Name, PrimitiveType = GfxPrimitiveType.Transform, Content = t });
         }
 
         Gfx.Save(args[2], g);
