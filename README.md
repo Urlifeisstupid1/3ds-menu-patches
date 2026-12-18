@@ -49,7 +49,15 @@ Then:
    preview of the status bar.
 2. Tap **Save & restart** (or press X): the 3DS restarts with the new settings. START or **Quit** leaves
    without saving. Luma's **Enable game patching** must be on (hold SELECT while powering on).
-3. After updating the app, save once more to install the new version's files.
+3. After updating the app, save once more to install the new version's files. The app tells you when an
+   update changed them ("The patches changed: press X to reapply").
+
+**Updates:** when connected to the internet, the app checks GitHub for a newer release at start. If there is
+one, it says so at the bottom of the top screen: press Y to download and install it (the CIA, or the 3DSX
+when started from the Homebrew Launcher). The CIA restarts into the new version by itself.
+
+**Languages:** the app and its status bar preview follow the console's language: English, French, German,
+Italian, Spanish, Dutch, Portuguese or Russian.
 
 Turning everything off and saving removes the patch.
 
@@ -123,4 +131,6 @@ Please don't upload this file publicly: it's Nintendo's. Send it privately inste
 - nowrep (original battery patches)
 - LittleFIve233, Trademarked69, James-Makoto
 - R-YaTian (battery % next to the clock, `%` font)
+- [curl](https://curl.se/) and [Mbed TLS](https://github.com/Mbed-TLS/mbedtls) for updates, with Mozilla's
+  root certificates (`romfs/cacert.pem`, from [certifi](https://github.com/certifi/python-certifi), MPL 2.0)
 - ankushKun's [3dsDL](https://github.com/ankushKun/3dsDL), whose system-software look the app's screens follow

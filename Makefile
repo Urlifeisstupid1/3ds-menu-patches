@@ -43,6 +43,10 @@ ICON		:=	meta/icon.png
 APP_TITLE	:=	Menu Tweaks
 APP_DESCRIPTION	:=	HOME Menu status bar tweaks
 APP_AUTHOR	:=	homebrew
+# The release this builds; the app compares it with the latest GitHub release's tag.
+VERSION_MAJOR	:=	0
+VERSION_MINOR	:=	4
+VERSION_MICRO	:=	0
 #GFXBUILD	:=	$(ROMFS)/gfx
 
 #---------------------------------------------------------------------------------
@@ -54,20 +58,20 @@ CFLAGS	:=	-g -Wall -O2 -mword-relocations \
 			-ffunction-sections \
 			$(ARCH)
 
-CFLAGS	+=	$(INCLUDE) -D__3DS__
+CFLAGS	+=	$(INCLUDE) -D__3DS__ -DAPP_VERSION=\"$(VERSION_MAJOR).$(VERSION_MINOR).$(VERSION_MICRO)\"
 
 CXXFLAGS	:= $(CFLAGS) -fno-rtti -fno-exceptions -std=gnu++11
 
 ASFLAGS	:=	-g $(ARCH)
 LDFLAGS	=	-specs=3dsx.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map)
 
-LIBS	:= -lcitro2d -lcitro3d -lctru -lm
+LIBS	:= -lcurl -lmbedtls -lmbedx509 -lmbedcrypto -lz -lcitro2d -lcitro3d -lctru -lm
 
 #---------------------------------------------------------------------------------
 # list of directories containing libraries, this must be the top level containing
 # include and lib
 #---------------------------------------------------------------------------------
-LIBDIRS	:= $(CTRULIB)
+LIBDIRS	:= $(PORTLIBS) $(CTRULIB)
 
 
 #---------------------------------------------------------------------------------
@@ -205,6 +209,7 @@ $(TARGET).cia: $(TARGET).elf meta/app.rsf meta/icon.png meta/banner.cgfx meta/ba
 	bannertool makebanner -ci meta/banner.cgfx -a meta/banner.wav -o $(BUILD)/banner.bnr
 	bannertool makesmdh -s "$(APP_TITLE)" -l "$(APP_DESCRIPTION)" -p "$(APP_AUTHOR)" -i meta/icon.png -o $(BUILD)/icon.icn
 	makerom -f cia -o $@ -elf $< -rsf meta/app.rsf -target t \
+		-major $(VERSION_MAJOR) -minor $(VERSION_MINOR) -micro $(VERSION_MICRO) \
 		-icon $(BUILD)/icon.icn -banner $(BUILD)/banner.bnr \
 		-DAPP_TITLE="$(APP_TITLE)" -DAPP_PRODUCT_CODE="$(CIA_PRODUCT)" -DAPP_UNIQUE_ID="$(CIA_UNIQUE_ID)" \
 		-DAPP_ROMFS="$(ROMFS)" -DAPP_CATEGORY=Application -DAPP_USE_ON_SD=true -DAPP_ENCRYPTED=false \

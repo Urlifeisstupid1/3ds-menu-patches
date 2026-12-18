@@ -1,6 +1,6 @@
 // The status bar preview's pictures, made from the HOME Menu's own layout textures and font (as the
 // console has them, with our diffs applied): the icons as the layout puts them together (mirrored
-// halves, the layout's colours) and every ASCII character. Plain C, testable on a PC.
+// halves, the layout's colours) and every character of the font. Plain C, testable on a PC.
 #pragma once
 #include <stdbool.h>
 #include <math.h>
@@ -20,11 +20,13 @@ enum { SB_SIGNAL0, SB_SIGNAL1, SB_SIGNAL2, SB_SIGNAL3, SB_ANTENNA, SB_PILL = SB_
        SB_BATTERY0, SB_BATTERY1, SB_BATTERY2, SB_BATTERY3, SB_BATTERY4, SB_ICONS };
 enum { PILL_END = 9, PILL_KIT = 2 * PILL_END + 1 };
 
-typedef struct { Pic pic; int left, advance; } HudGlyph;  // drawn at pen + left; pen moves by advance
+typedef struct { uint16_t code; Pic pic; int left, advance; } HudGlyph;  // drawn at pen + left; pen moves by advance
 
+#define SB_GLYPHS 128  // the status bar font has 75 characters
 typedef struct {
     Pic icon[SB_ICONS];
-    HudGlyph glyph[96];  // ' ' to DEL; pic.px NULL if the font lacks it
+    HudGlyph glyph[SB_GLYPHS];
+    int glyphs;
 } StatusSprites;
 
 static uint32_t rd32(const uint8_t *p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
@@ -282,7 +284,25 @@ static void buildIcons(StatusSprites *s, const uint8_t *hud, size_t size)
     free(light.px);
 }
 
-// Every ASCII character of the status bar font: the glyph's cell, its left offset and advance.
+// The glyph the font gives character c: the first CMAP block that covers c decides, as on the 3DS.
+// -1 if none.
+static int glyphFor(const uint8_t *f, size_t size, int c)
+{
+    for (const uint8_t *m = memmem(f, size, "CMAP", 4); m && m + 22 <= f + size;
+         m = memmem(m + 4, size - (m + 4 - f), "CMAP", 4)) {
+        int lo = rd16(m + 8), hi = rd16(m + 10), method = rd16(m + 12);
+        if (method == 2) {
+            int n = rd16(m + 20);
+            for (int k = 0; k < n && m + 26 + 4 * k <= f + size; k++)
+                if (rd16(m + 22 + 4 * k) == c) return rd16(m + 24 + 4 * k);
+        } else if (c >= lo && c <= hi) {
+            return method == 0 ? rd16(m + 20) + c - lo : rd16(m + 20 + 2 * (c - lo));
+        }
+    }
+    return -1;
+}
+
+// Every character of the status bar font: the glyph's cell, its left offset and advance.
 static void buildGlyphs(StatusSprites *s, const uint8_t *f, size_t size)
 {
     const uint8_t *t = memmem(f, size, "TGLP", 4), *w = memmem(f, size, "CWDH", 4);
@@ -291,35 +311,40 @@ static void buildGlyphs(StatusSprites *s, const uint8_t *f, size_t size)
     int sw = rd16(t + 0x18), sh = rd16(t + 0x1A), sheets = rd16(t + 0x10);
     uint32_t sheetSize = rd32(t + 0xC), data = rd32(t + 0x1C);
     int first = rd16(w + 8), last = rd16(w + 10);
-    for (int c = 32; c < 128; c++) {
-        // The first CMAP block that covers a character decides it, as on the 3DS.
-        int g = -1;
-        for (const uint8_t *m = memmem(f, size, "CMAP", 4); m && g < 0 && m + 22 <= f + size;
-             m = memmem(m + 4, size - (m + 4 - f), "CMAP", 4)) {
-            int lo = rd16(m + 8), hi = rd16(m + 10), method = rd16(m + 12);
-            if (method == 2) {
-                int n = rd16(m + 20);
-                for (int k = 0; k < n && m + 26 + 4 * k <= f + size; k++)
-                    if (rd16(m + 22 + 4 * k) == c) g = rd16(m + 24 + 4 * k);
-            } else if (c >= lo && c <= hi) {
-                g = method == 0 ? rd16(m + 20) + c - lo : rd16(m + 20 + 2 * (c - lo));
-            }
+    // Every character any CMAP block names, each once.
+    for (const uint8_t *m = memmem(f, size, "CMAP", 4); m && m + 22 <= f + size;
+         m = memmem(m + 4, size - (m + 4 - f), "CMAP", 4)) {
+        int lo = rd16(m + 8), hi = rd16(m + 10), method = rd16(m + 12), n = method == 2 ? rd16(m + 20) : hi - lo + 1;
+        for (int k = 0; k < n && s->glyphs < SB_GLYPHS; k++) {
+            if (method == 2 && m + 26 + 4 * k > f + size) break;
+            int c = method == 2 ? rd16(m + 22 + 4 * k) : lo + k, seen = 0;
+            for (int j = 0; j < s->glyphs && !seen; j++) seen = s->glyph[j].code == c;
+            int g = glyphFor(f, size, c);
+            if (seen || g < first || g > last || w + 16 + 3 * (g - first) + 3 > f + size) continue;
+            const uint8_t *e = w + 16 + 3 * (g - first);
+            int page = g / (cols * rows), cell = g % (cols * rows);
+            int x0 = cell % cols * (cw + 1) + 1, y0 = cell / cols * (ch + 1) + 1;  // 1 px between cells
+            if (page >= sheets || data + (size_t)(page + 1) * sheetSize > size) continue;
+            Pic p = picNew(cw, ch);
+            for (int y = 0; y < ch && p.px; y++)
+                for (int x = 0; x < cw; x++) {
+                    int l, a;
+                    if (x0 + x < sw && y0 + y < sh &&
+                        texel(f + data + (size_t)page * sheetSize, sheetSize, sw, fmt, x0 + x, y0 + y, &l, &a))
+                        PX(p, x, y) = RGBA32(l, l, l, a);
+                }
+            material(p, 0xFFFFFF00, 0x323232FF);  // the status bar texts' material (T_Date_00 and the others)
+            s->glyph[s->glyphs++] = (HudGlyph){ c, p, (int8_t)e[0], e[2] };
         }
-        if (g < 0 || g == 0xFFFF || g < first || g > last || w + 16 + 3 * (g - first) + 3 > f + size) continue;
-        const uint8_t *e = w + 16 + 3 * (g - first);
-        int page = g / (cols * rows), cell = g % (cols * rows);
-        int x0 = cell % cols * (cw + 1) + 1, y0 = cell / cols * (ch + 1) + 1;  // 1 px between cells
-        if (page >= sheets || data + (size_t)(page + 1) * sheetSize > size) continue;
-        Pic p = picNew(cw, ch);
-        for (int y = 0; y < ch && p.px; y++)
-            for (int x = 0; x < cw; x++) {
-                int l, a;
-                if (x0 + x < sw && y0 + y < sh && texel(f + data + (size_t)page * sheetSize, sheetSize, sw, fmt, x0 + x, y0 + y, &l, &a))
-                    PX(p, x, y) = RGBA32(l, l, l, a);
-            }
-        material(p, 0xFFFFFF00, 0x323232FF);  // the status bar texts' material (T_Date_00 and the others)
-        s->glyph[c - 32] = (HudGlyph){ p, (int8_t)e[0], e[2] };
     }
+}
+
+// The glyph for character c, or NULL if the font has none.
+static const HudGlyph *statusGlyph(const StatusSprites *s, int c)
+{
+    for (int k = 0; k < s->glyphs; k++)
+        if (s->glyph[k].code == c && s->glyph[k].pic.px) return &s->glyph[k];
+    return NULL;
 }
 
 // False if a picture is missing: the files are not what this app was made for.
@@ -330,11 +355,11 @@ static bool statusSpritesBuild(StatusSprites *s, const uint8_t *hud, size_t hudS
     buildGlyphs(s, font, fontSize);
     for (int k = 0; k < SB_ICONS; k++)
         if (!s->icon[k].px) return false;
-    return s->glyph['0' - 32].pic.px != NULL;
+    return statusGlyph(s, '0') != NULL;
 }
 
 static void statusSpritesFree(StatusSprites *s)
 {
     for (int k = 0; k < SB_ICONS; k++) free(s->icon[k].px);
-    for (int k = 0; k < 96; k++) free(s->glyph[k].pic.px);
+    for (int k = 0; k < s->glyphs; k++) free(s->glyph[k].pic.px);
 }

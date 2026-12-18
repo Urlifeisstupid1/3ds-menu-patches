@@ -11,32 +11,27 @@
 #include <string.h>
 #include <sys/stat.h>
 #include "hudfile.h"
+#include "update.h"
 
 #define TITLE_DIR "sdmc:/luma/titles/0004003000009802"
 #define ROMFS_DIR TITLE_DIR "/romfs"
 #define CFG_PATH  "sdmc:/3ds/menu-tweaks.cfg"
 
-typedef struct {
-    const char *name;
-    int count;
-    const char *choices[5];
-} Option;
-
 // Listed left to right as they appear on the status bar.
 enum { OPT_WALKCOIN, OPT_SPEED, OPT_DATE, OPT_CLOCK, OPT_ZERO, OPT_COLON, OPT_PERCENT, OPT_ICON, NUM_OPTIONS };
 
-static const Option options[NUM_OPTIONS] = {
-    [OPT_WALKCOIN] = { "Steps/coins",      4, { "Alternate", "Steps only", "Coins only", "Hidden" } },
-    [OPT_SPEED]    = { "Steps/coins swap", 3, { "Every 6s", "Every 12s", "Every 24s" } },
-    [OPT_DATE]     = { "Date",             4, { "Default", "No weekday", "Weekday only", "Hidden" } },
-    [OPT_CLOCK]    = { "Clock",            3, { "24-hour", "12-hour", "12-hour am/pm" } },
-    [OPT_ZERO]     = { "Hour zero",        3, { "Default", "Always (09)", "Never (9)" } },
-    [OPT_COLON]    = { "Clock colon",      2, { "Blinks", "Always on" } },
-    [OPT_PERCENT]  = { "Battery %",        2, { "Off", "On" } },
-    [OPT_ICON]     = { "Battery icon",     2, { "Normal", "25% per bar" } },
-};
+// How many settings each option has. Their names, in each language, are in lang.h.
+static const int counts[NUM_OPTIONS] = { [OPT_WALKCOIN] = 4, [OPT_SPEED] = 3, [OPT_DATE] = 4, [OPT_CLOCK] = 3,
+                                         [OPT_ZERO] = 3, [OPT_COLON] = 2, [OPT_PERCENT] = 2, [OPT_ICON] = 2 };
 
 static int values[NUM_OPTIONS];
+
+#include "lang.h"
+static const Lang *L = &english;  // by the system language, set at start
+
+// A fingerprint of the patch files this build installs; the one last installed is kept in the settings
+// file, so an update that changes them can ask to reapply.
+static u32 patchHash, installedHash;
 
 static void loadConfig(void)
 {
@@ -56,12 +51,14 @@ static void loadConfig(void)
         if (n >= NUM_OPTIONS - old) {
             for (int i = 0; i < NUM_OPTIONS; i++) {
                 int o = old ? v2[i] : i;
-                values[o] = v[i] >= 0 && v[i] < options[o].count ? v[i] : 0;
+                values[o] = v[i] >= 0 && v[i] < counts[o] ? v[i] : 0;
             }
         } else if (sscanf(line, "%d", &mask) == 1) {  // v0.1: bit 1 = battery %, 2 = icon, 4 = 12-hour
             values[OPT_PERCENT] = mask & 1; values[OPT_ICON] = !!(mask & 2); values[OPT_CLOCK] = !!(mask & 4);
         }
     }
+    unsigned long hash;
+    if (fgets(line, sizeof line, f) && sscanf(line, "patches %lx", &hash) == 1) installedHash = hash;
     fclose(f);
 }
 
@@ -72,7 +69,7 @@ static bool saveConfig(void)
     if (!f) return false;
     fprintf(f, "v3");
     for (int i = 0; i < NUM_OPTIONS; i++) fprintf(f, " %d", values[i]);
-    fprintf(f, "\n");
+    fprintf(f, "\npatches %08lx\n", (unsigned long)patchHash);
     return fclose(f) == 0;
 }
 
@@ -162,6 +159,27 @@ static uint8_t *buildFile(const char *home, bool lz, const char *dif, size_t *si
 // Built at start from the console's files: the status bar layout (before option patches) and font.
 static uint8_t *hudBase, *fontData;
 static size_t hudSize, fontSize;
+
+// FNV-1a over the names and bytes of every file under dir (the RomFS lists them in a fixed order).
+static u32 hashFiles(const char *dir, u32 h)
+{
+    DIR *d = opendir(dir);
+    if (!d) return h;
+    struct dirent *e;
+    char path[320];
+    while ((e = readdir(d))) {
+        if (e->d_name[0] == '.' || !strcmp(e->d_name, "cacert.pem")) continue;  // not a patch
+        snprintf(path, sizeof path, "%s%s%s", dir, dir[strlen(dir) - 1] == '/' ? "" : "/", e->d_name);
+        for (const char *c = e->d_name; *c; c++) h = (h ^ (u8)*c) * 16777619u;
+        size_t size;
+        uint8_t *data = e->d_type == DT_DIR ? NULL : readFile(path, &size);
+        if (e->d_type == DT_DIR) h = hashFiles(path, h);
+        for (size_t i = 0; data && i < size; i++) h = (h ^ data[i]) * 16777619u;
+        free(data);
+    }
+    closedir(d);
+    return h;
+}
 
 // Appends a file's bytes to an open file.
 static bool appendFile(FILE *out, const char *src)
@@ -268,16 +286,6 @@ static bool install(void)
     return saveConfig() && ok;
 }
 
-static const char *help[NUM_OPTIONS] = {
-    [OPT_WALKCOIN] = "Which counter to show: steps, Play Coins or both in turn.",
-    [OPT_SPEED]    = "How often steps and Play Coins take turns.",
-    [OPT_DATE]     = "How much of the date to show.",
-    [OPT_CLOCK]    = "am/pm needs a Date setting other than Default, to make room.",
-    [OPT_ZERO]     = "A leading zero on the hour: 09:07 or 9:07.",
-    [OPT_COLON]    = "Stop the colon between hours and minutes blinking.",
-    [OPT_PERCENT]  = "The battery level next to the clock.",
-    [OPT_ICON]     = "Each bar of the battery icon stands for 25%.",
-};
 
 // --- Drawing ---------------------------------------------------------------------------------------
 // The look follows the console's system software (as 3dsDL does): khaki screens, cream buttons, a
@@ -455,19 +463,19 @@ static void unclip(void)
 // The preview's pictures, made at start from the console's files, in one texture.
 static StatusSprites sprites;
 static C3D_Tex hudTex;
-static Tex3DS_SubTexture hudSub[SB_ICONS + 96];
+static Tex3DS_SubTexture hudSub[SB_ICONS + SB_GLYPHS];
 static bool hudReady;
 
 static Pic *hudPic(int i) { return i < SB_ICONS ? &sprites.icon[i] : &sprites.glyph[i - SB_ICONS].pic; }
 
 static bool hudAtlas(void)
 {
-    enum { W = 256, H = 256 };
+    enum { W = 512, H = 256 };
     if (!C3D_TexInit(&hudTex, W, H, GPU_RGBA8)) return false;
     u32 *tex = hudTex.data;
     memset(tex, 0, hudTex.size);
     int x = 0, y = 0, rowH = 0;
-    for (int i = 0; i < SB_ICONS + 96; i++) {
+    for (int i = 0; i < SB_ICONS + sprites.glyphs; i++) {
         Pic *p = hudPic(i);
         if (!p->px) continue;
         if (x + p->w > W) { x = 0; y += rowH + 1; rowH = 0; }
@@ -509,46 +517,102 @@ static void hudPart(int i, int sx, int sw, int x, int y, float scaleX)
 // shortcut: the pill stops growing at 95 px so it stays clear of the steps icon at 120; wider texts
 // use the padding, and only text wider than the space between the ends shrinks (all modes alike). Check against a real
 // console showing StreetPass.
+// The HOME Menu's own status bar texts in the console's language (English until read).
+static char netLabels[NET_MODES][48] = { "Internet", "StreetPass", "Local", "Enabled", "Disabled" };
+static char weekNames[7][24] = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" };
+static char dateFormat[32] = "%d/%M (%w)";
+
+static void utf16ToUtf8(char *out, size_t n, const uint16_t *in)
+{
+    ssize_t k = utf16_to_utf8((uint8_t *)out, in, n - 1);
+    out[k < 0 ? 0 : k] = 0;
+}
+
+static void readHomeTexts(void)
+{
+    static const char *weeks[7] = { "week_sun", "week_mon", "week_tue", "week_wed", "week_thu", "week_fri", "week_sat" };
+    char path[64], label[16];
+    snprintf(path, sizeof path, "message_hud/%s/hud_msbt_LZ.bin", L->msbt);
+    size_t rawSize, size = 0;
+    uint8_t *raw = romfsFile(homeRead, NULL, path, &rawSize), *m = raw ? lz11Decompress(raw, rawSize, &size) : NULL;
+    uint16_t u[48];
+    for (int i = 0; m && i < NET_MODES; i++) {
+        snprintf(label, sizeof label, "lau_connect%d", i);
+        if (msbtText(m, size, label, u, 48) > 0) utf16ToUtf8(netLabels[i], sizeof netLabels[i], u);
+    }
+    for (int i = 0; m && i < 7; i++)
+        if (msbtText(m, size, weeks[i], u, 48) > 0) utf16ToUtf8(weekNames[i], sizeof weekNames[i], u);
+    if (m && msbtText(m, size, "lau_date", u, 48) > 0) utf16ToUtf8(dateFormat, sizeof dateFormat, u);
+    free(m);
+    free(raw);
+}
+
 static void drawPill(int mode)
 {
-    static const char *labels[NET_MODES] = { "Internet", "StreetPass", "Local", "Enabled", "Disabled" };
     float scale = 0.33f;  // one size for every mode: the smallest any label needs to fit
-    for (int k = 0; k < NET_MODES; k++) scale = fminf(scale, fit(labels[k], 0.33f, 95 - 2 * PILL_END - 4));
-    int w = 95 + (int)roundf(textWidth(labels[mode], scale) - textWidth(labels[0], 0.33f));
+    for (int k = 0; k < NET_MODES; k++) scale = fminf(scale, fit(netLabels[k], 0.33f, 95 - 2 * PILL_END - 4));
+    int w = 95 + (int)roundf(textWidth(netLabels[mode], scale) - textWidth(netLabels[0], 0.33f));
     if (w > 95) w = 95;
     int mid = w - 2 * PILL_END;
     hudPart(SB_PILL + mode, 0, PILL_END, 24, 1, 1);
     hudPart(SB_PILL + mode, PILL_END, 1, 24 + PILL_END, 1, mid);
     hudPart(SB_PILL + mode, PILL_END + 1, PILL_END, 24 + PILL_END + mid, 1, 1);
     // The system font, as there; T_NetMode_00 is grey (100) on the light Enabled pill.
-    textMid(labels[mode], 24 + w / 2.0f + 1, 1, 16, scale, RGB(mode == NET_ENABLED ? 0x646464 : 0xFFFFFF), C2D_AlignCenter);
+    textMid(netLabels[mode], 24 + w / 2.0f + 1, 1, 16, scale, RGB(mode == NET_ENABLED ? 0x646464 : 0xFFFFFF), C2D_AlignCenter);
 }
 
-static const HudGlyph *hudGlyph(char c)
+// The next character of UTF-8 text s, moving s past it; NULL if the font has none.
+static const HudGlyph *hudNext(const char **s)
 {
-    return c >= 32 && c < 128 && sprites.glyph[c - 32].pic.px ? &sprites.glyph[c - 32] : NULL;
+    uint32_t c = '?';
+    ssize_t n = decode_utf8(&c, (const uint8_t *)*s);
+    *s += n > 0 ? n : 1;
+    return statusGlyph(&sprites, c);
 }
 
 static int hudWidth(const char *s)
 {
     int w = 0;
-    for (; *s; s++) {
-        const HudGlyph *g = hudGlyph(*s);
+    while (*s) {
+        const HudGlyph *g = hudNext(&s);
         if (g) w += g->advance;
     }
     return w;
 }
 
-// Status bar text in a box from x0 to x1: align 0 left, 1 centre, 2 right.
+// Status bar text (UTF-8) in a box from x0 to x1: align 0 left, 1 centre, 2 right.
 static void hudText(const char *s, int x0, int x1, int align)
 {
     int x = align == 0 ? x0 : align == 1 ? (x0 + x1 - hudWidth(s)) / 2 : x1 - hudWidth(s);
-    for (; *s; s++) {
-        const HudGlyph *g = hudGlyph(*s);
+    while (*s) {
+        const HudGlyph *g = hudNext(&s);
         if (!g) continue;
-        hudImage(SB_ICONS + *s - 32, x + g->left, 3);  // y measured against a real console screenshot
+        hudImage(SB_ICONS + (g - sprites.glyph), x + g->left, 3);  // y measured against a real console screenshot
         x += g->advance;
     }
+}
+
+// The date as the HOME Menu writes it with Date setting mode, from its lau_date format ("%d/%M (%w)").
+static void formatDate(char *out, size_t n, const struct tm *t, int mode)
+{
+    char fmt[32];
+    snprintf(fmt, sizeof fmt, "%s", mode == 2 ? "%w" : mode == 3 ? "" : dateFormat);
+    char *cut = strstr(fmt, " (");
+    if (mode == 1 && cut) *cut = 0;
+    size_t k = 0;
+    for (const char *f = fmt; *f && k + 1 < n; f++) {
+        if (*f == '%' && f[1] == 'w') {
+            k += snprintf(out + k, n - k, "%s", weekNames[t->tm_wday]);
+            f++;
+        } else if (*f == '%' && (f[1] == 'd' || f[1] == 'M')) {
+            k += snprintf(out + k, n - k, "%02d", f[1] == 'd' ? t->tm_mday : t->tm_mon + 1);
+            f++;
+        } else {
+            out[k++] = *f;
+        }
+        if (k >= n) k = n - 1;
+    }
+    out[k] = 0;
 }
 
 // The console's state, read once a second.
@@ -609,21 +673,14 @@ static void readLive(void)
 }
 
 // The status bar as the HOME Menu will draw it with these settings, from the console's real state.
-// Positions are the installed layout's (x + 200). English texts.
+// Positions are the installed layout's (x + 200). The HOME Menu's texts in the console's language.
 static void drawStatusBar(void)
 {
-    static const char *days[] = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" };
     const struct tm *t = &live.time;
     bool ampm = values[OPT_CLOCK] == 2;
     int dx = ampm ? -20 : 0;  // am/pm moves the clock and date left (patches/gen_patches.py)
-    char date[24], hour[4], minutes[24], count[8];
-
-    switch (values[OPT_DATE]) {
-    case 0: snprintf(date, sizeof date, "%02d/%02d (%s)", t->tm_mday, t->tm_mon + 1, days[t->tm_wday]); break;
-    case 1: snprintf(date, sizeof date, "%02d/%02d", t->tm_mday, t->tm_mon + 1); break;
-    case 2: snprintf(date, sizeof date, "%s", days[t->tm_wday]); break;
-    default: date[0] = 0;
-    }
+    char date[48], hour[4], minutes[24], count[8];
+    formatDate(date, sizeof date, t, values[OPT_DATE]);
     int h = t->tm_hour;
     if (values[OPT_CLOCK]) h = h % 12 ? h % 12 : 12;
     snprintf(hour, sizeof hour, values[OPT_ZERO] == 2 ? "%d" : "%02d", h);
@@ -674,7 +731,7 @@ static float rowY(int i) { return listTop + 4 + 2 + i * PITCH - scroll; }
 static float viewH(void) { return LIST_BOTTOM - listTop - 8; }
 static float maxScroll(void) { return fmaxf(0, 2 + NUM_OPTIONS * PITCH - (PITCH - ROW_H) + 2 - viewH()); }
 
-static const char *regionName = "Unknown region";  // set at start
+static char regionName[64];  // and the app's version; set at start
 
 static void drawTop(int cursor, const char *status, u32 statusColor)
 {
@@ -686,8 +743,8 @@ static void drawTop(int cursor, const char *status, u32 statusColor)
     // The panel: what is selected, as tag rows, and what it does.
     const float px = 17, py = 69, pw = 366, ph = 136;
     fillRound(px, py, pw, ph, 5, ALL, RGB(0xDCD49A));
-    const char *tags[] = { "Option", "Setting" };
-    const char *facts[] = { options[cursor].name, options[cursor].choices[values[cursor]] };
+    const char *tags[] = { L->option, L->setting };
+    const char *facts[] = { L->names[cursor], L->choices[cursor][values[cursor]] };
     float tagW = 76, y = py + 18;
     for (int i = 0; i < 2; i++, y += 26) {
         fillRound(px + 18, y, tagW, 20, 5, ALL, RGB(0x609CB4));
@@ -695,7 +752,7 @@ static void drawTop(int cursor, const char *status, u32 statusColor)
         textMid(facts[i], px + 18 + tagW + 10, y, 20, fit(facts[i], T_SMALL, pw - 46 - tagW), RGB(0x615A4B), 0);
     }
     C2D_Text t;
-    C2D_TextParse(&t, textBuf, help[cursor]);
+    C2D_TextParse(&t, textBuf, L->help[cursor]);
     C2D_TextOptimize(&t);
     C2D_DrawText(&t, C2D_WithColor | C2D_WordWrap, px + 18, y + 6, 0, T_SMALL * TEXT_BOOST, T_SMALL * TEXT_BOOST,
                  RGB(0x8C8466), pw - 36);
@@ -707,7 +764,7 @@ static void drawTop(int cursor, const char *status, u32 statusColor)
 static void drawBottom(int cursor)
 {
     C2D_DrawRectangle(0, 0, 0, 320, 240, RGB(0xF1E9A3), RGB(0xF1E9A3), RGB(0xF0E694), RGB(0xF0E694));
-    textMid("Status bar", 160, 2, lineHeight(T_SMALL), T_SMALL, RGB(0x63593F), C2D_AlignCenter);
+    textMid(L->heading, 160, 2, lineHeight(T_SMALL), T_SMALL, RGB(0x63593F), C2D_AlignCenter);
     Stop recess[] = { { 0, RGB(0xC9C08A) }, { 0.04f, RGB(0xD9D3A0) }, { 1, RGB(0xD9D3A0) } };
     fillShape(LIST_X, listTop, LIST_W, LIST_BOTTOM - listTop, 8, ALL, recess, 3);
 
@@ -718,12 +775,12 @@ static void drawBottom(int cursor)
         Stop face[] = { { 0, RGB(0xFEFCF4) }, { 1, RGB(0xEEEBDF) } };
         fillShape(ROW_X - 1, y - 1, ROW_W + 2, ROW_H + 2.5f, 9, ALL, edge, 2);
         fillShape(ROW_X, y, ROW_W, ROW_H, 8, ALL, face, 2);
-        textMid(options[i].name, ROW_X + 9, y, ROW_H, fit(options[i].name, T_ROW, ROW_W / 2 - 13), RGB(0x615A4B), 0);
+        textMid(L->names[i], ROW_X + 9, y, ROW_H, fit(L->names[i], T_ROW, ROW_W / 2 - 13), RGB(0x615A4B), 0);
         // The value in the right half: tap its left side to go back, its right side to go on.
         float vx = ROW_X + ROW_W / 2, vw = ROW_W / 2 - 6;
         textMid("<", vx, y, ROW_H, T_ROW, RGB(0xB1A96D), 0);
         textMid(">", vx + vw, y, ROW_H, T_ROW, RGB(0xB1A96D), C2D_AlignRight);
-        const char *value = options[i].choices[values[i]];
+        const char *value = L->choices[i][values[i]];
         textMid(value, vx + vw / 2, y, ROW_H, fit(value, T_ROW, vw - 2 * textWidth("<", T_ROW) - 8),
                 values[i] ? RGB(0x1C93C2) : RGB(0x8C8466), C2D_AlignCenter);
         if (i == cursor) drawFocus(ROW_X, y, ROW_W, ROW_H, 8);
@@ -737,8 +794,8 @@ static void drawBottom(int cursor)
     fillRound(296, thumbY - 1, 10, thumbH + 2, 5, ALL, RGB(0x9A916A));
     fillRound(297, thumbY, 8, thumbH, 4, ALL, RGB(0xFBF9F0));
 
-    drawTab(0, 126, TOP_RIGHT, "Quit", "START", false);
-    drawTab(170, 150, TOP_LEFT, "Save & restart", "\xEE\x80\x82", true);  // U+E002: the X button
+    drawTab(0, 126, TOP_RIGHT, L->quit, "START", false);
+    drawTab(170, 150, TOP_LEFT, L->save, "\xEE\x80\x82", true);  // U+E002: the X button
 }
 
 static void draw(C3D_RenderTarget *top, C3D_RenderTarget *bottom, int cursor, const char *status, u32 statusColor)
@@ -756,7 +813,7 @@ static void draw(C3D_RenderTarget *top, C3D_RenderTarget *bottom, int cursor, co
 
 static void change(int i, int step)
 {
-    values[i] = (values[i] + step + options[i].count) % options[i].count;
+    values[i] = (values[i] + step + counts[i]) % counts[i];
 }
 
 // Scrolls so row i is in view.
@@ -767,7 +824,17 @@ static void reveal(int i)
     if (bottom > scroll + viewH()) scroll = fminf(maxScroll(), bottom - viewH());
 }
 
-int main(void)
+// The update's download progress, drawn while it runs.
+static C3D_RenderTarget *topTarget, *bottomTarget;
+static int drawCursor;
+static void showDownload(int percent)
+{
+    char s[96];
+    snprintf(s, sizeof s, "%s %d%%", L->updating, percent);
+    draw(topTarget, bottomTarget, drawCursor, s, RGB(0x8C8466));
+}
+
+int main(int argc, char **argv)
 {
     gfxInitDefault();
     C3D_Init(C3D_DEFAULT_CMDBUF_SIZE * 2);
@@ -780,6 +847,11 @@ int main(void)
     listTop = ceilf(3 + lineHeight(T_SMALL));
     romfsInit();
     cfguInit();
+    u8 language = CFG_LANGUAGE_EN;
+    CFGU_GetSystemLanguage(&language);
+    L = languageFor(language);
+    updStart(!envIsHomebrew());
+    patchHash = hashFiles("romfs:/", 2166136261u);
     acOk = R_SUCCEEDED(acInit());
     ndmOk = R_SUCCEEDED(ndmuInit());
     ptmOk = R_SUCCEEDED(ptmuInit());
@@ -790,36 +862,48 @@ int main(void)
 
     u8 region = 0xFF;
     CFGU_SecureInfoGetRegion(&region);
-    static const char *regions[] = { "JP console", "US console", "EU console", "AU console", "CN console",
-                                     "KR console", "TW console" };
-    if (region < sizeof regions / sizeof *regions) regionName = regions[region];
+    snprintf(regionName, sizeof regionName, "%s  v" APP_VERSION, region < 7 ? L->regions[region] : L->unknownRegion);
     bool supported = region == CFG_REGION_EUR;
 
     // The HOME Menu's own files, read from the console: the app ships only our changes to them.
     Result homeRc = supported ? openHome() : 0;
     bool home = supported && R_SUCCEEDED(homeRc);
-    static char cantRead[48];
-    snprintf(cantRead, sizeof cantRead, "Can't read HOME Menu files (%08lX).", homeRc);
+    static char cantRead[128];
+    snprintf(cantRead, sizeof cantRead, "%s (%08lX)", L->cantRead, homeRc);
     if (home) {
         hudBase = buildFile("hud_LZ.bin", true, "romfs:/hud.dif", &hudSize);
         fontData = buildFile("font/Hud_JP.bcfnt", false, "romfs:/font.dif", &fontSize);
+        readHomeTexts();
     }
-    const char *status = region == CFG_REGION_JPN ? "Japan isn't supported yet."
-                       : region == CFG_REGION_USA ? "US support is coming soon."
-                       : !supported ? "Only EU consoles are supported."
+    const char *status = region == CFG_REGION_JPN ? L->japan
+                       : region == CFG_REGION_USA ? L->usSoon
+                       : !supported ? L->euOnly
                        : !home ? cantRead
-                       : !hudBase || !fontData ? "This HOME Menu isn't supported." : "";
+                       : !hudBase || !fontData ? L->badVersion : "";
     supported = supported && hudBase && fontData;
     hudReady = supported && statusSpritesBuild(&sprites, hudBase, hudSize, fontData, fontSize) && hudAtlas();
 
     loadConfig();
     int cursor = 0;
     u32 statusColor = supported ? RGB(0x8C8466) : RGB(0xE0301A);
+    // Installed patches from another version of this app: ask to install this version's.
+    bool anyOn = false;
+    for (int i = 0; i < NUM_OPTIONS; i++) anyOn |= values[i] != 0;
+    if (supported && anyOn && installedHash != patchHash) { status = L->patchesChanged; statusColor = RGB(0xE07B1A); }
+    static char updateMsg[128];
+    bool updateShown = false;
+    topTarget = top, bottomTarget = bottom;
     touchPosition start = { 0 }, last = { 0 };
     bool dragging = false;
 
     while (aptMainLoop()) {
         if (osGetTime() - lastRead >= 1000) { readLive(); lastRead = osGetTime(); }
+        // A newer release: say so once, unless something more pressing is on the status line.
+        if (upd.state == UPD_AVAILABLE && !updateShown && (!*status || status == L->patchesChanged)) {
+            snprintf(updateMsg, sizeof updateMsg, L->updateFound, upd.version);
+            status = updateMsg; statusColor = RGB(0x1C93C2);
+            updateShown = true;
+        }
         hidScanInput();
         u32 k = hidKeysDown(), held = hidKeysHeld(), up = hidKeysUp();
         if (k & KEY_START) break;
@@ -850,36 +934,53 @@ int main(void)
             }
         }
         if (quit) break;
+        if ((k & KEY_Y) && upd.state == UPD_AVAILABLE) {
+            drawCursor = cursor;
+            const char *path = !upd.cia && argc > 0 && !strncmp(argv[0], "sdmc:", 5) ? argv[0] : "sdmc:/3ds/menu-tweaks.3dsx";
+            showDownload(0);
+            if (!updInstall(path, showDownload)) {
+                status = L->updateFailed; statusColor = RGB(0xE0301A);
+            } else if (upd.cia) {
+                draw(top, bottom, cursor, L->updatedRestart, RGB(0x3FA65A));
+                updRelaunch();
+                while (aptMainLoop()) gspWaitForVBlank();
+                break;
+            } else {
+                status = L->updatedAgain; statusColor = RGB(0x3FA65A);
+                upd.state = UPD_NONE;
+            }
+        }
         if (k & KEY_DOWN) { cursor = (cursor + 1) % NUM_OPTIONS; reveal(cursor); }
         if (k & KEY_UP) { cursor = (cursor + NUM_OPTIONS - 1) % NUM_OPTIONS; reveal(cursor); }
         if (step && supported) {
             change(cursor, step);
             reveal(cursor);
-            status = "Not saved yet."; statusColor = RGB(0x8C8466);
+            status = L->notSaved; statusColor = RGB(0x8C8466);
         }
         if (save && !supported) {
             // nothing to do: the status already says why
         } else if (save && values[OPT_CLOCK] == 2 && values[OPT_DATE] == 0) {
             // "29pm 100%" pushes the clock 20 px left, into a full-length date.
-            status = "am/pm needs a shorter Date."; statusColor = RGB(0xE0301A);
+            status = L->ampmDate; statusColor = RGB(0xE0301A);
         } else if (save) {
-            draw(top, bottom, cursor, "Saving...", RGB(0x8C8466));
+            draw(top, bottom, cursor, L->saving, RGB(0x8C8466));
             if (!install()) {
-                status = "Failed writing to the SD card."; statusColor = RGB(0xE0301A);
+                status = L->writeFailed; statusColor = RGB(0xE0301A);
             } else if (R_SUCCEEDED(ptmSysmInit())) {
                 // Changes apply once the HOME Menu reloads. ptm:sysm reboots right away (Luma allows it).
-                draw(top, bottom, cursor, "Saved. Restarting...", RGB(0x3FA65A));
+                draw(top, bottom, cursor, L->restarting, RGB(0x3FA65A));
                 PTMSYSM_RebootAsync(0);
                 ptmSysmExit();
                 while (aptMainLoop()) gspWaitForVBlank();
                 break;
             } else {
-                status = "Saved. Restart the 3DS to apply."; statusColor = RGB(0x3FA65A);
+                status = L->restartYourself; statusColor = RGB(0x3FA65A);
             }
         }
         draw(top, bottom, cursor, status, statusColor);
     }
 
+    updStop();
     if (mcuOk) mcuHwcExit();
     if (ptmOk) ptmuExit();
     if (acOk) acExit();
