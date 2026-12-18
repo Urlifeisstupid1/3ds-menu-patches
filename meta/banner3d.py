@@ -18,7 +18,6 @@ CARDS = [(2 + 42 * k, 46, 2 + 42 * k + CARD, 46 + CARD) for k in range(6)]  # ba
 ORBITS = [(12.53, -0.19, -0.10, 2, 0.0), (12.94, 0.18, 0.32, -1, 1.0), (12.38, 0.24, 0.15, 1, 2.1),
           (12.69, -0.16, 0.36, -2, 3.3), (11.31, 0.21, -0.45, 2, 4.2), (11.12, 0.21, 0.46, -1, 5.3)]
 FRAMES = 3000              # one loop (50 s at 60 fps): a turn takes 25 or 50 s
-HIDDEN_SCALE = 0.001       # a hidden front copy's size (well under a pixel)
 TITLE_SCALE = 0.8          # the title's size, so the orbits fit around it on screen
 
 
@@ -67,11 +66,12 @@ def layout():
                   ("bone", f"ring{n}", f"tilt{n}", 0, 0, 0, 0, 0, 0, "Off"),
                   ("bone", f"card{n}", f"ring{n}", *at), ("bone", f"front{n}", f"ring{n}", *at)]
         spins.append(("spin", f"ring{n}", FRAMES, turns))
-        # The front copy is shown (scale 1) only while the card is on the near side: z > 0, i.e. cos(angle) > 0.
-        # Hidden is HIDDEN_SCALE, not 0: a scale of 0 drew a screen-filling blob on the console.
+        # The front copy is shown (1) only while the card is on the near side: z > 0, i.e. cos(angle) > 0, and
+        # hidden (0) otherwise. Hiding moves it off the banner: shrinking it (to 0, then 0.001) blew it up to
+        # fill the banner on the console instead.
         near = [math.cos(start + 2 * math.pi * turns * f / FRAMES) > 0 for f in range(FRAMES + 1)]
-        size = lambda f: 1.0 if near[f] else HIDDEN_SCALE
-        keys = [(0, size(0))] + [k for f in range(1, FRAMES + 1) if near[f] != near[f - 1] for k in ((f - 1, size(f - 1)), (f, size(f)))]
+        keys = [(0, int(near[0]))] + [k for f in range(1, FRAMES + 1) if near[f] != near[f - 1]
+                                      for k in ((f - 1, int(near[f - 1])), (f, int(near[f])))]
         spins.append(("show", f"front{n}", FRAMES, *[v for key in keys for v in key]))
     # No background: the HOME Menu's theme shows through. The HOME Menu draws the parts in order with no depth
     # test, so: every card, then the title, then the front copies of the cards that are nearer than the title.

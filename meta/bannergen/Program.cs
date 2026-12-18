@@ -53,7 +53,7 @@ static class BannerGen
             b.BillboardMode = Enum.Parse<GfxBillboardMode>(l[9]);
             b.Flags = GfxBoneFlags.IsScaleUniform | GfxBoneFlags.IsNeededRendering |
                       GfxBoneFlags.IsLocalMtxCalculate | GfxBoneFlags.IsWorldMtxCalculate;
-            if (!lines.Any(s => s[0] == "show" && s[1] == b.Name)) b.Flags |= GfxBoneFlags.IsScaleVolumeOne;
+            b.Flags |= GfxBoneFlags.IsScaleVolumeOne;
             if (b.Rotation == Vector3.Zero && !lines.Any(s => s[0] == "spin" && s[1] == b.Name)) b.Flags |= GfxBoneFlags.IsRotationZero;
             if (b.Translation == Vector3.Zero) b.Flags |= GfxBoneFlags.IsTranslationZero;
             Matrix4x4 local = Matrix4x4.CreateRotationX(b.Rotation.X) * Matrix4x4.CreateRotationY(b.Rotation.Y) *
@@ -110,7 +110,8 @@ static class BannerGen
 
         // Animation, one loop with all of these in it:
         //   spin <bone> <frames> <turns>          the bone turns around its Y axis `turns` times (negative: the other way)
-        //   show <bone> <frames> <frame> <scale>...  the bone's scale goes linearly through these keys
+        //   show <bone> <frames> <frame> <shown>...  1: the bone is where the layout puts it; 0: 200 units above,
+        //                                             off the banner (linear between keys, so give two keys a frame apart)
         GfxAnimation anim = null;
         foreach (string[] l in lines.Where(l => l[0] == "spin" || l[0] == "show"))
         {
@@ -133,16 +134,19 @@ static class BannerGen
             }
             void Constant(GfxFloatKeyFrameGroup k, float v) { k.KeyFrames.Add(new KeyFrame(0, v, 0, 0)); k.EndFrame = frames; }
             Constant(t.RotationX, b.Rotation.X); Constant(t.RotationZ, b.Rotation.Z);
-            Constant(t.TranslationX, b.Translation.X); Constant(t.TranslationY, b.Translation.Y); Constant(t.TranslationZ, b.Translation.Z);
+            Constant(t.TranslationX, b.Translation.X); Constant(t.TranslationZ, b.Translation.Z);
+            Constant(t.ScaleX, 1); Constant(t.ScaleY, 1); Constant(t.ScaleZ, 1);
             if (l[0] == "spin")
             {
                 Keys(t.RotationY, (0, 0), (frames, 2 * MathF.PI * F(l[3])));
-                Constant(t.ScaleX, 1); Constant(t.ScaleY, 1); Constant(t.ScaleZ, 1);
+                Constant(t.TranslationY, b.Translation.Y);
             }
             else
             {
-                var keys = Enumerable.Range(0, (l.Length - 3) / 2).Select(i => (F(l[3 + 2 * i]), F(l[4 + 2 * i]))).ToArray();
-                Keys(t.ScaleX, keys); Keys(t.ScaleY, keys); Keys(t.ScaleZ, keys);
+                // Not hidden by scale: a scale near 0 drew a banner-filling blob on the console.
+                var keys = Enumerable.Range(0, (l.Length - 3) / 2)
+                    .Select(i => (F(l[3 + 2 * i]), b.Translation.Y + (F(l[4 + 2 * i]) > 0.5f ? 0 : 200f))).ToArray();
+                Keys(t.TranslationY, keys);
                 Constant(t.RotationY, b.Rotation.Y);
             }
 
