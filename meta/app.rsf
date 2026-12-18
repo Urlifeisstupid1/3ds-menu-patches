@@ -205,7 +205,6 @@ AccessControlInfo:
     Backdoor: 123
     KernelSetState: 124
     QueryProcessMemory: 125
-    ControlService: 176 # Luma3DS: PxiFS0, to read the HOME Menu RomFS
 
   # Service List
   # Maximum 34 services (32 if firmware is prior to 9.6.0)
