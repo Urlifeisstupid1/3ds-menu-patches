@@ -99,7 +99,7 @@ extrude(icon, ptext, 2 * SS, BLUE, BLUE_DARK, vgrad(N, N, BLUE_LIGHT, BLUE))
 icon.resize((48, 48), Image.LANCZOS).save(os.path.join(HERE, "icon.png"))
 
 # --- Banner: its parts in one 256x128 picture (meta/banner3d.py has the layout) --------------------
-from banner3d import BG, CARD, CARDS, TITLE  # noqa: E402
+from banner3d import CARD, CARDS, TITLE  # noqa: E402
 atlas = Image.new("RGBA", (256 * SS, 128 * SS))
 
 
@@ -107,13 +107,6 @@ def put(part, img):
     x0, y0, x1, y1 = part
     atlas.alpha_composite(img.resize(((x1 - x0) * SS, (y1 - y0) * SS), Image.LANCZOS), (x0 * SS, y0 * SS))
 
-
-# Background: cream with a soft light (shown large and far back).
-W, H = 320 * SS, 160 * SS
-bg = vgrad(W, H, CREAM_TOP, CREAM_BOTTOM)
-glow = shape((W, H), lambda d: d.ellipse([W * 0.15, -H * 0.3, W * 0.85, H * 0.6], fill=120))
-paint(bg, glow.filter(ImageFilter.GaussianBlur(20 * SS)), WHITE)
-put(BG, bg)
 
 # Icon cards: white rounded cards with the status bar's icons, in the HOME Menu's style.
 small = ImageFont.truetype(BOLD, 9 * SS)
@@ -165,7 +158,7 @@ title = Image.new("RGBA", (TW, TH))
 text = shape((TW, TH), lambda d: d.text((TW // 2, TH // 2 - 2 * SS), "Menu Tweaks",
                                         font=ImageFont.truetype(BOLD, 29 * SS), anchor="mm", fill=255))
 shadow(title, text, (0, 5 * SS), 3 * SS, 110)
-extrude(title, text, 4 * SS, BLUE, BLUE_DARK, vgrad(TW, TH, BLUE_LIGHT, BLUE))
+extrude(title, text, 4 * SS, BLUE, BLUE_DARK, vgrad(TW, TH, WHITE, (215, 240, 255)))
 put(TITLE, title)
 atlas.resize((256, 128), Image.LANCZOS).save(os.path.join(HERE, "banner.png"))
 
