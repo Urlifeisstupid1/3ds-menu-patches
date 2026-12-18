@@ -494,12 +494,13 @@ static void hudPart(int i, int sx, int sw, int x, int y, float scaleX)
 
 // The mode pill at (24, 1), as wide as its text: 95 px for "Internet" on a real console.
 // shortcut: the pill stops growing at 95 px so it stays clear of the steps icon at 120; wider texts
-// use the padding, and only text wider than the space between the ends shrinks. Check against a real
+// use the padding, and only text wider than the space between the ends shrinks (all modes alike). Check against a real
 // console showing StreetPass.
 static void drawPill(int mode)
 {
     static const char *labels[NET_MODES] = { "Internet", "StreetPass", "Local", "Enabled", "Disabled" };
-    float scale = fit(labels[mode], 0.33f, 95 - 2 * PILL_END - 4);
+    float scale = 0.33f;  // one size for every mode: the smallest any label needs to fit
+    for (int k = 0; k < NET_MODES; k++) scale = fminf(scale, fit(labels[k], 0.33f, 95 - 2 * PILL_END - 4));
     int w = 95 + (int)roundf(textWidth(labels[mode], scale) - textWidth(labels[0], 0.33f));
     if (w > 95) w = 95;
     int mid = w - 2 * PILL_END;
