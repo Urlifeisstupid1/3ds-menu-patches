@@ -22,17 +22,18 @@ typedef struct {
     const char *choices[5];
 } Option;
 
-enum { OPT_PERCENT, OPT_ICON, OPT_CLOCK, OPT_ZERO, OPT_DATE, OPT_WALKCOIN, OPT_SPEED, OPT_COLON, NUM_OPTIONS };
+// Listed left to right as they appear on the status bar.
+enum { OPT_WALKCOIN, OPT_SPEED, OPT_DATE, OPT_CLOCK, OPT_ZERO, OPT_COLON, OPT_PERCENT, OPT_ICON, NUM_OPTIONS };
 
 static const Option options[NUM_OPTIONS] = {
-    [OPT_PERCENT]  = { "Battery %",        2, { "Off", "On" } },
-    [OPT_ICON]     = { "Battery icon",     2, { "Normal", "25% per bar" } },
-    [OPT_CLOCK]    = { "Clock",            3, { "24-hour", "12-hour", "12-hour am/pm" } },
-    [OPT_ZERO]     = { "Hour zero",        3, { "Default", "Always (09)", "Never (9)" } },
-    [OPT_DATE]     = { "Date",             4, { "Default", "No weekday", "Weekday only", "Hidden" } },
     [OPT_WALKCOIN] = { "Steps/coins",      4, { "Alternate", "Steps only", "Coins only", "Hidden" } },
     [OPT_SPEED]    = { "Steps/coins swap", 3, { "Every 6s", "Every 12s", "Every 24s" } },
+    [OPT_DATE]     = { "Date",             4, { "Default", "No weekday", "Weekday only", "Hidden" } },
+    [OPT_CLOCK]    = { "Clock",            3, { "24-hour", "12-hour", "12-hour am/pm" } },
+    [OPT_ZERO]     = { "Hour zero",        3, { "Default", "Always (09)", "Never (9)" } },
     [OPT_COLON]    = { "Clock colon",      2, { "Blinks", "Always on" } },
+    [OPT_PERCENT]  = { "Battery %",        2, { "Off", "On" } },
+    [OPT_ICON]     = { "Battery icon",     2, { "Normal", "25% per bar" } },
 };
 
 static int values[NUM_OPTIONS];
@@ -43,12 +44,20 @@ static void loadConfig(void)
     if (!f) return;
     char line[128] = "";
     if (fgets(line, sizeof line, f)) {
-        int v[NUM_OPTIONS] = { 0 }, n = sscanf(line, "v2 %d %d %d %d %d %d %d %d", &v[0], &v[1], &v[2], &v[3], &v[4],
-                                                &v[5], &v[6], &v[7]);
-        int mask;
-        if (n >= OPT_COLON) {  // files saved before "Clock colon" existed have one value fewer
-            for (int i = 0; i < NUM_OPTIONS; i++)
-                values[i] = v[i] >= 0 && v[i] < options[i].count ? v[i] : 0;
+        // v3 saves in this order; v2 used the order below (and before "Clock colon" existed, had one value fewer).
+        static const int v2[NUM_OPTIONS] = { OPT_PERCENT, OPT_ICON, OPT_CLOCK, OPT_ZERO, OPT_DATE, OPT_WALKCOIN, OPT_SPEED,
+                                             OPT_COLON };
+        int v[NUM_OPTIONS] = { 0 }, mask, old = 0;
+        int n = sscanf(line, "v3 %d %d %d %d %d %d %d %d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7]);
+        if (n < NUM_OPTIONS) {
+            old = 1;
+            n = sscanf(line, "v2 %d %d %d %d %d %d %d %d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7]);
+        }
+        if (n >= NUM_OPTIONS - old) {
+            for (int i = 0; i < NUM_OPTIONS; i++) {
+                int o = old ? v2[i] : i;
+                values[o] = v[i] >= 0 && v[i] < options[o].count ? v[i] : 0;
+            }
         } else if (sscanf(line, "%d", &mask) == 1) {  // v0.1: bit 1 = battery %, 2 = icon, 4 = 12-hour
             values[OPT_PERCENT] = mask & 1; values[OPT_ICON] = !!(mask & 2); values[OPT_CLOCK] = !!(mask & 4);
         }
@@ -61,7 +70,7 @@ static bool saveConfig(void)
     mkdir("sdmc:/3ds", 0777);
     FILE *f = fopen(CFG_PATH, "w");
     if (!f) return false;
-    fprintf(f, "v2");
+    fprintf(f, "v3");
     for (int i = 0; i < NUM_OPTIONS; i++) fprintf(f, " %d", values[i]);
     fprintf(f, "\n");
     return fclose(f) == 0;
@@ -260,14 +269,14 @@ static bool install(void)
 }
 
 static const char *help[NUM_OPTIONS] = {
-    [OPT_PERCENT]  = "The battery level next to the clock.",
-    [OPT_ICON]     = "Each bar of the battery icon stands for 25%.",
-    [OPT_CLOCK]    = "am/pm needs a Date setting other than Default, to make room.",
-    [OPT_ZERO]     = "A leading zero on the hour: 09:07 or 9:07.",
-    [OPT_DATE]     = "How much of the date to show.",
     [OPT_WALKCOIN] = "Which counter to show: steps, Play Coins or both in turn.",
     [OPT_SPEED]    = "How often steps and Play Coins take turns.",
+    [OPT_DATE]     = "How much of the date to show.",
+    [OPT_CLOCK]    = "am/pm needs a Date setting other than Default, to make room.",
+    [OPT_ZERO]     = "A leading zero on the hour: 09:07 or 9:07.",
     [OPT_COLON]    = "Stop the colon between hours and minutes blinking.",
+    [OPT_PERCENT]  = "The battery level next to the clock.",
+    [OPT_ICON]     = "Each bar of the battery icon stands for 25%.",
 };
 
 // --- Drawing ---------------------------------------------------------------------------------------
