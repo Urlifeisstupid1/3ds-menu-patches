@@ -6,21 +6,22 @@ getBatteryLevel:
 
     mov r5, r0 ; cache # calls
 
+    ; counter and cached value live in r8/r9: the svcs below may overwrite r1-r3
     ldr r0, [r7]
-    mov r1, r0, lsl 16
-    mov r1, r1, lsr 16 ; r1 = counter
-    mov r2, r0, lsr 16 ; r2 = cached value
+    mov r8, r0, lsl 16
+    mov r8, r8, lsr 16 ; r8 = counter
+    mov r9, r0, lsr 16 ; r9 = cached value
 
     cmp r5, 0 ; if cache calls == 0, then force update
     beq getBatteryLevel_update
 
-    add r1, r1, 1 ; counter++
-    cmp r1, r5
-    movge r1, 0 ; if counter >= cache calls, reset counter
+    add r8, r8, 1 ; counter++
+    cmp r8, r5
+    movge r8, 0 ; if counter >= cache calls, reset counter
 
-    cmp r1, 0 ; if counter == 0, update
+    cmp r8, 0 ; if counter == 0, update
     beq getBatteryLevel_update
-    mov r0, r2 ; else return cached value
+    mov r0, r9 ; else return cached value
     b getBatteryLevel_out
 
 getBatteryLevel_update:
@@ -48,7 +49,6 @@ getBatteryLevel_update:
     cmp r0, 0
     blt getBatteryLevel_fail
 
-    ; ldr r9, [r11, 0x04]
     ldr r10, [r11, 0x0C] ; mcuhwcHandle = cmdbuff[3]
 
     load r0, GetBatteryLevelCommand
@@ -74,13 +74,14 @@ getBatteryLevel_err:
     mov r0, r10
     _svc 0x23 ; svcCloseHandle(mcuhwcHandle)
 getBatteryLevel_fail:
+    sub r8, r5, 1 ; retry on the next call instead of after a whole cache cycle
     mov r0, 0 ; no new reading: keep showing the cached one
 
 getBatteryLevel_out:
     cmp r0, 0
-    moveq r0, r2
+    moveq r0, r9
 
-    mov r4, r1
+    mov r4, r8
     orr r4, r4, r0, lsl 16 ; save counter and value
     str r4, [r7]
 
