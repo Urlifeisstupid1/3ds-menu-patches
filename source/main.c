@@ -447,10 +447,12 @@ static bool hudReady;
 
 static Pic *hudPic(int i) { return i < SB_ICONS ? &sprites.icon[i] : &sprites.glyph[i - SB_ICONS].pic; }
 
+static const char *atlasWhy = "";
+
 static bool hudAtlas(void)
 {
     enum { W = 256, H = 256 };
-    if (!C3D_TexInit(&hudTex, W, H, GPU_RGBA8)) return false;
+    if (!C3D_TexInit(&hudTex, W, H, GPU_RGBA8)) { atlasWhy = "alloc"; return false; }
     u32 *tex = hudTex.data;
     memset(tex, 0, hudTex.size);
     int x = 0, y = 0, rowH = 0;
@@ -458,7 +460,7 @@ static bool hudAtlas(void)
         Pic *p = hudPic(i);
         if (!p->px) continue;
         if (x + p->w > W) { x = 0; y += rowH + 1; rowH = 0; }
-        if (y + p->h > H) return false;
+        if (y + p->h > H) { atlasWhy = "full"; return false; }
         for (int py = 0; py < p->h; py++)
             for (int px = 0; px < p->w; px++) {
                 // 8x8 tiles in Morton order; the texture's first row is the picture's bottom.
@@ -762,6 +764,17 @@ int main(void)
                        : !hudBase || !fontData ? "This HOME Menu isn't supported." : "";
     supported = supported && hudBase && fontData;
     hudReady = supported && statusSpritesBuild(&sprites, hudBase, hudSize, fontData, fontSize) && hudAtlas();
+    // shortcut: says which preview step failed on hardware, remove once the preview shows there
+    static char why[48];
+    if (supported && !hudReady) {
+        int missing = -1;
+        for (int k = 0; k < SB_ICONS && missing < 0; k++)
+            if (!sprites.icon[k].px) missing = k;
+        if (missing >= 0) snprintf(why, sizeof why, "Preview: no sprite %d.", missing);
+        else if (!sprites.glyph['0' - 32].pic.px) snprintf(why, sizeof why, "Preview: no font glyphs.");
+        else snprintf(why, sizeof why, "Preview: no texture (%s).", atlasWhy);
+        status = why;
+    }
 
     loadConfig();
     int cursor = 0;
