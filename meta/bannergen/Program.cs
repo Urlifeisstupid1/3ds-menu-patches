@@ -1,5 +1,5 @@
 // Builds the HOME Menu banner model (meta/banner.cgfx): bannertool's one-card model, with the bones,
-// picture parts and animation of a layout from meta/banner3d.py. Uses SPICA (gdkchan, public
+// picture parts and spin animation of a layout from meta/banner3d.py. Uses SPICA (gdkchan, public
 // domain) with spica-align.patch, see README.md here.
 //   bannergen <flat.cgfx> <layout.txt> <out.cgfx>
 using SPICA.Formats.CtrGfx;
@@ -36,11 +36,7 @@ static class BannerGen
             throw new Exception("not bannertool's banner model");
         string[][] lines = File.ReadAllLines(args[1]).Select(l => l.Split(' ')).ToArray();
 
-        // The root faces the viewer by itself (the HOME Menu's banner camera looks straight at it); as bannertool
-        // makes it, a ScreenViewpoint billboard, its children are turned away from the viewer on the console.
-        root.BillboardMode = GfxBillboardMode.Off;
-
-        // Bones: children of the root "banner".
+        // Bones: children of the root "banner" (a billboard, as bannertool made it).
         foreach (string[] l in lines.Where(l => l[0] == "bone"))
         {
             GfxBone parent = bones[l[2]], b = Clone(root);
@@ -55,9 +51,10 @@ static class BannerGen
             b.Rotation = new Vector3(F(l[6]), F(l[7]), F(l[8]));
             b.Scale = Vector3.One;
             b.BillboardMode = Enum.Parse<GfxBillboardMode>(l[9]);
-            b.Flags = GfxBoneFlags.IsScaleVolumeOne | GfxBoneFlags.IsScaleUniform | GfxBoneFlags.IsNeededRendering |
+            b.Flags = GfxBoneFlags.IsScaleUniform | GfxBoneFlags.IsNeededRendering |
                       GfxBoneFlags.IsLocalMtxCalculate | GfxBoneFlags.IsWorldMtxCalculate;
-            if (b.Rotation == Vector3.Zero) b.Flags |= GfxBoneFlags.IsRotationZero;
+            if (!lines.Any(s => s[0] == "show" && s[1] == b.Name)) b.Flags |= GfxBoneFlags.IsScaleVolumeOne;
+            if (b.Rotation == Vector3.Zero && !lines.Any(s => s[0] == "spin" && s[1] == b.Name)) b.Flags |= GfxBoneFlags.IsRotationZero;
             if (b.Translation == Vector3.Zero) b.Flags |= GfxBoneFlags.IsTranslationZero;
             Matrix4x4 local = Matrix4x4.CreateRotationX(b.Rotation.X) * Matrix4x4.CreateRotationY(b.Rotation.Y) *
                               Matrix4x4.CreateRotationZ(b.Rotation.Z) * Matrix4x4.CreateTranslation(b.Translation);
@@ -112,9 +109,10 @@ static class BannerGen
         vbuf.RawBuffer = vertices.ToArray();
 
         // Animation, one loop with all of these in it:
-        //   move <bone> <frames> <frame> <x> <y> <z>...   the bone's position goes linearly through these keys
+        //   spin <bone> <frames> <turns>          the bone turns around its Y axis `turns` times (negative: the other way)
+        //   show <bone> <frames> <frame> <scale>...  the bone's scale goes linearly through these keys
         GfxAnimation anim = null;
-        foreach (string[] l in lines.Where(l => l[0] == "move"))
+        foreach (string[] l in lines.Where(l => l[0] == "spin" || l[0] == "show"))
         {
             GfxBone b = bones[l[1]];
             float frames = F(l[2]);
@@ -124,19 +122,29 @@ static class BannerGen
             group.Elements.Add(member);
 
             var t = new GfxAnimTransform();
-            void Keys(GfxFloatKeyFrameGroup k, int axis)
+            void Keys(GfxFloatKeyFrameGroup k, params (float Frame, float Value)[] keys)
             {
                 k.StartFrame = 0;
                 k.EndFrame = frames;
                 k.IsLinear = true;
                 k.Quantization = KeyFrameQuantization.StepLinear64;
                 k.PreRepeat = k.PostRepeat = GfxLoopType.Repeat;
-                for (int i = 3; i + 3 < l.Length; i += 4) k.KeyFrames.Add(new KeyFrame(F(l[i]), F(l[i + 1 + axis]), 0, 0));
+                foreach (var (f, v) in keys) k.KeyFrames.Add(new KeyFrame(f, v, 0, 0));
             }
             void Constant(GfxFloatKeyFrameGroup k, float v) { k.KeyFrames.Add(new KeyFrame(0, v, 0, 0)); k.EndFrame = frames; }
-            Constant(t.ScaleX, 1); Constant(t.ScaleY, 1); Constant(t.ScaleZ, 1);
-            Constant(t.RotationX, 0); Constant(t.RotationY, 0); Constant(t.RotationZ, 0);
-            Keys(t.TranslationX, 0); Keys(t.TranslationY, 1); Keys(t.TranslationZ, 2);
+            Constant(t.RotationX, b.Rotation.X); Constant(t.RotationZ, b.Rotation.Z);
+            Constant(t.TranslationX, b.Translation.X); Constant(t.TranslationY, b.Translation.Y); Constant(t.TranslationZ, b.Translation.Z);
+            if (l[0] == "spin")
+            {
+                Keys(t.RotationY, (0, 0), (frames, 2 * MathF.PI * F(l[3])));
+                Constant(t.ScaleX, 1); Constant(t.ScaleY, 1); Constant(t.ScaleZ, 1);
+            }
+            else
+            {
+                var keys = Enumerable.Range(0, (l.Length - 3) / 2).Select(i => (F(l[3 + 2 * i]), F(l[4 + 2 * i]))).ToArray();
+                Keys(t.ScaleX, keys); Keys(t.ScaleY, keys); Keys(t.ScaleZ, keys);
+                Constant(t.RotationY, b.Rotation.Y);
+            }
 
             if (anim == null)
             {

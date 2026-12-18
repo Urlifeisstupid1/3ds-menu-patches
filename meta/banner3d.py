@@ -18,8 +18,7 @@ CARDS = [(2 + 42 * k, 46, 2 + 42 * k + CARD, 46 + CARD) for k in range(6)]  # ba
 ORBITS = [(12.53, -0.19, -0.10, 2, 0.0), (12.94, 0.18, 0.32, -1, 1.0), (12.38, 0.24, 0.15, 1, 2.1),
           (12.69, -0.16, 0.36, -2, 3.3), (11.31, 0.21, -0.45, 2, 4.2), (11.12, 0.21, 0.46, -1, 5.3)]
 FRAMES = 3000              # one loop (50 s at 60 fps): a turn takes 25 or 50 s
-STEP = 20                  # frames between position keys
-HIDDEN = (300.0, 0.0, 0.0)  # where a front copy waits while its card is behind the title: far off screen
+HIDDEN_SCALE = 0.001       # a hidden front copy's size (well under a pixel)
 TITLE_SCALE = 0.8          # the title's size, so the orbits fit around it on screen
 
 
@@ -34,8 +33,8 @@ def banner_px(x0, y0, x1, y1):
 
 
 def card_at(orbit, a):
-    """Where a card is (x, y, z in units) at angle a of its orbit: on a ring at (0, 0, R) turned by a about y,
-    then the tilt about x, then the roll about z, around (0, -1, 0)."""
+    """Where a card is (x, y, z in units) at angle a of its orbit, as the bones place it: on the ring at
+    (0, 0, R) turned by a about y, then the tilt about x, then the roll about z, around (0, -1, 0)."""
     R, tilt, roll = orbit[:3]
     x, y, z = R * math.sin(a), 0.0, R * math.cos(a)
     y, z = y * math.cos(tilt) - z * math.sin(tilt), y * math.sin(tilt) + z * math.cos(tilt)
@@ -59,26 +58,27 @@ def check_orbits(camera=44.8):
 
 
 def layout():
-    """Plain (unrotated) bones under the root whose positions are keyframed every STEP frames along the orbits.
-    No background: the HOME Menu's theme shows through. It draws the parts in order with no depth test, so:
-    every card, the title, then front copies of the cards, moved off screen while behind the title."""
     check_orbits()
     h, k = SHOWN * UNIT / 2, TITLE_SCALE
-    bones, moves = [], []
+    bones, spins = [], []
     for n, (R, tilt, roll, turns, start) in enumerate(ORBITS):
-        at = lambda f: card_at((R, tilt, roll), start + 2 * math.pi * turns * f / FRAMES)
-        near = lambda f: at(f)[2] > 0
-        # front copy: the card where it is while near, else far off to the side; it switches only between two
-        # frames next to each other, so no in-between position is drawn
-        frames = sorted(set(range(0, FRAMES + 1, STEP)) | {g for f in range(1, FRAMES + 1) if near(f) != near(f - 1)
-                                                            for g in (f - 1, f)})
-        bones += [("bone", f"card{n}", "banner", *at(0), 0, 0, 0, "Off"), ("bone", f"front{n}", "banner", *at(0), 0, 0, 0, "Off")]
-        moves += [("move", f"card{n}", FRAMES, *[v for f in range(0, FRAMES + 1, STEP) for v in (f, *at(f))]),
-                  ("move", f"front{n}", FRAMES, *[v for f in frames for v in (f, *(at(f) if near(f) else HIDDEN))])]
+        at = (R * math.sin(start), 0, R * math.cos(start), 0, 0, 0, "ScreenViewpoint")
+        bones += [("bone", f"tilt{n}", "banner", 0, -1.0, 0, tilt, 0, roll, "Off"),  # orbit centre: the title's middle
+                  ("bone", f"ring{n}", f"tilt{n}", 0, 0, 0, 0, 0, 0, "Off"),
+                  ("bone", f"card{n}", f"ring{n}", *at), ("bone", f"front{n}", f"ring{n}", *at)]
+        spins.append(("spin", f"ring{n}", FRAMES, turns))
+        # The front copy is shown (scale 1) only while the card is on the near side: z > 0, i.e. cos(angle) > 0.
+        # Hidden is HIDDEN_SCALE, not 0: a scale of 0 drew a screen-filling blob on the console.
+        near = [math.cos(start + 2 * math.pi * turns * f / FRAMES) > 0 for f in range(FRAMES + 1)]
+        size = lambda f: 1.0 if near[f] else HIDDEN_SCALE
+        keys = [(0, size(0))] + [k for f in range(1, FRAMES + 1) if near[f] != near[f - 1] for k in ((f - 1, size(f - 1)), (f, size(f)))]
+        spins.append(("show", f"front{n}", FRAMES, *[v for key in keys for v in key]))
+    # No background: the HOME Menu's theme shows through. The HOME Menu draws the parts in order with no depth
+    # test, so: every card, then the title, then the front copies of the cards that are nearer than the title.
     quads = [rect_quad(f"card{n}", CARDS[n], -h, -h, h, h) for n in range(len(CARDS))]
     quads += [rect_quad("banner", TITLE, *banner_px(128 - 128 * k, 64 - 22 * k, 128 + 128 * k, 64 + 22 * k))]
     quads += [rect_quad(f"front{n}", CARDS[n], -h, -h, h, h) for n in range(len(CARDS))]
-    return bones + quads + moves
+    return bones + quads + spins
 
 
 if __name__ == "__main__":
