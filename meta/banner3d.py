@@ -8,11 +8,12 @@ import sys
 
 UNIT = 26 / 256
 CARD = 40  # card size in the picture, pixels
-SHOWN = 28  # card size on the banner (at the ring's middle depth), pixels
+SHOWN = 24  # card size on the banner (at the ring's middle depth), pixels
 TITLE, BG = (0, 0, 256, 44), (0, 88, 128, 128)
 CARDS = [(2 + 42 * k, 46, 2 + 42 * k + CARD, 46 + CARD) for k in range(6)]  # battery, signal, pill, %, clock, steps
-RADIUS = 92 * UNIT         # how far the cards orbit from the middle
-TILT = 0.30                # radians: the ring leans so front cards pass below the title, back ones above
+RADIUS = 95 * UNIT         # how far the cards orbit from the middle
+TILT = 0.35                # radians: the ring leans so front cards pass below the title, back ones above
+TITLE_SCALE = 0.6          # the title is shrunk to fit inside the ring: front cards never cover it
 FRAMES = 300               # one turn (5 s at 60 fps), looping
 
 
@@ -40,7 +41,8 @@ def layout():
     # about 4/7 of its size, for a camera about 40 units away.
     quads = [rect_quad("banner", BG, *banner_px(-112, -60, 368, 188), z=-30.0)]
     quads += [rect_quad(f"card{k}", CARDS[k], -h, -h, h, h) for k in range(len(CARDS))]
-    quads += [rect_quad("banner", TITLE, *banner_px(0, 42, 256, 86))]
+    k = TITLE_SCALE
+    quads += [rect_quad("banner", TITLE, *banner_px(128 - 128 * k, 64 - 22 * k, 128 + 128 * k, 64 + 22 * k))]
     return bones + quads + [("spin", "ring", FRAMES)]
 
 
