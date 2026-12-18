@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- SPICA is a Windows project; this builds and runs on Linux too -->
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <Nullable>disable</Nullable>
+    <SpicaDir Condition="'$(SpicaDir)' == ''">$(MSBuildThisFileDirectory)spica</SpicaDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="$(SpicaDir)/SPICA/SPICA.csproj" />
+  </ItemGroup>
+</Project>

@@ -4,3 +4,6 @@ build
 *.smdh
 *.cia
 __pycache__
+meta/bannergen/spica/
+meta/bannergen/bin/
+meta/bannergen/obj/

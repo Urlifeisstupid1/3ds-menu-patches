@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-# Draws the HOME Menu icon (48x48), the 3D banner's picture (256x128, see banner3d.py) and the banner
-# sound for the CIA. Needs Pillow. Everything is drawn here, in the HOME Menu's style (no console files),
+# Draws the HOME Menu icon (48x48), the banner's picture (256x128: its parts, see banner3d.py) and the
+# banner sound for the CIA. Needs Pillow. Everything is drawn here, in the HOME Menu's style (no console files),
 # at 4x and scaled down.
 import math, os, struct, sys, wave
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
@@ -98,8 +98,8 @@ shadow(icon, ptext, (0, SS), SS, 90)
 extrude(icon, ptext, 2 * SS, BLUE, BLUE_DARK, vgrad(N, N, BLUE_LIGHT, BLUE))
 icon.resize((48, 48), Image.LANCZOS).save(os.path.join(HERE, "icon.png"))
 
-# --- Banner: the parts of the 3D banner, in one 256x128 picture (meta/banner3d.py puts them together) ---
-from banner3d import BG, DOTS, FACE, PIECES, SIDE, TITLE  # noqa: E402  (the layout lives there)
+# --- Banner: its parts in one 256x128 picture (meta/banner3d.py has the layout) --------------------
+from banner3d import BG, CARD, CARDS, TITLE  # noqa: E402
 atlas = Image.new("RGBA", (256 * SS, 128 * SS))
 
 
@@ -108,47 +108,56 @@ def put(part, img):
     atlas.alpha_composite(img.resize(((x1 - x0) * SS, (y1 - y0) * SS), Image.LANCZOS), (x0 * SS, y0 * SS))
 
 
-def where(part):
-    return next(rect for p, rect, _, _ in PIECES if p == part)
-
-
-# Background (shown further back and larger): cream, a soft light, the slab's shadow.
-bx0, by0, bx1, by1 = where(BG)
-W, H = (bx1 - bx0) * SS, (by1 - by0) * SS
+# Background: cream with a soft light (shown large and far back).
+W, H = 320 * SS, 160 * SS
 bg = vgrad(W, H, CREAM_TOP, CREAM_BOTTOM)
-glow = shape((W, H), lambda d: d.ellipse([W * 0.1, -H * 0.4, W * 0.9, H * 0.7], fill=110))
+glow = shape((W, H), lambda d: d.ellipse([W * 0.15, -H * 0.3, W * 0.85, H * 0.6], fill=120))
 paint(bg, glow.filter(ImageFilter.GaussianBlur(20 * SS)), WHITE)
-fx0, fy0, fx1, fy1 = where(FACE)
-slab = shape((W, H), lambda d: d.rounded_rectangle([(fx0 - bx0) * SS, (fy0 - by0) * SS, (fx1 - bx0) * SS,
-                                                     (fy1 + 5 - by0) * SS], 9 * SS, fill=255))
-shadow(bg, slab, (0, 8 * SS), 5 * SS, 90)
 put(BG, bg)
 
-# The dotted line, as in the app.
-x0, y0, x1, y1 = DOTS
-dots = Image.new("RGBA", ((x1 - x0) * SS, (y1 - y0) * SS))
-for x in range(2, x1 - x0, 8):
-    ImageDraw.Draw(dots).ellipse([(x - 1.2) * SS, 0.8 * SS, (x + 1.2) * SS, 3.2 * SS], fill=(196, 184, 120, 255))
-put(DOTS, dots)
-
-# The slab's front edge.
-put(SIDE, vgrad((SIDE[2] - SIDE[0]) * SS, (SIDE[3] - SIDE[1]) * SS, (150, 200, 225), (70, 130, 170)))
-
-# The slab's face: a status bar drawn in the HOME Menu's style.
-FW, FH = (FACE[2] - FACE[0]) * SS, (FACE[3] - FACE[1]) * SS
-face = Image.new("RGBA", (FW, FH))
-fd = ImageDraw.Draw(face)
-fd.rounded_rectangle([0, 0, FW - 1, FH - 1], 9 * SS, fill=WHITE + (255,))
-antenna(fd, 9 * SS, 7.5 * SS, SS, 3)
-fd.rounded_rectangle([32 * SS, 6 * SS, 84 * SS, 24 * SS], 9 * SS, fill=(81, 187, 237, 255))
-fd.rounded_rectangle([33 * SS, 7 * SS, 83 * SS, 15 * SS], 7 * SS, fill=(130, 210, 245, 255))
+# Icon cards: white rounded cards with the status bar's icons, in the HOME Menu's style.
 small = ImageFont.truetype(BOLD, 9 * SS)
-fd.text((58 * SS, 15.5 * SS), "Internet", font=small, anchor="mm", fill=WHITE)
-big = ImageFont.truetype(BOLD, 11 * SS)  # what the app changes: the clock (am/pm) and the battery %
-fd.text((122 * SS, 15.5 * SS), "11:29pm", font=big, anchor="mm", fill=INK)
-fd.text((182 * SS, 15.5 * SS), "90%", font=small, anchor="rm", fill=INK)
-battery(fd, 186 * SS, 9 * SS, 17 * SS, 12 * SS, 4, 1.4 * SS)
-put(FACE, face)
+
+
+def card(draw):
+    N = CARD * SS
+    img = Image.new("RGBA", (N, N))
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle([0, 0, N - 1, N - 1], 9 * SS, fill=(205, 196, 150, 255))
+    d.rounded_rectangle([SS, SS, N - 1 - SS, N - 1 - 2 * SS], 8 * SS, fill=WHITE + (255,))
+    draw(d)
+    return img
+
+
+def card_pill(d):
+    d.rounded_rectangle([5 * SS, 12 * SS, 35 * SS, 27 * SS], 7.5 * SS, fill=(81, 187, 237, 255))
+    d.rounded_rectangle([6 * SS, 13 * SS, 34 * SS, 19 * SS], 5 * SS, fill=(130, 210, 245, 255))
+    d.text((20 * SS, 19.5 * SS), "Net", font=small, anchor="mm", fill=WHITE)
+
+
+def card_clock(d):
+    ink = INK + (255,)
+    d.ellipse([9 * SS, 7 * SS, 31 * SS, 29 * SS], outline=ink, width=2 * SS)
+    d.line([20 * SS, 18 * SS, 20 * SS, 11 * SS], fill=ink, width=2 * SS)
+    d.line([20 * SS, 18 * SS, 26 * SS, 18 * SS], fill=BLUE + (255,), width=2 * SS)
+    d.text((20 * SS, 34 * SS), "pm", font=ImageFont.truetype(BOLD, 6 * SS), anchor="mm", fill=BLUE)
+
+
+def card_steps(d):
+    c = (60, 60, 60, 255)
+    for fx, fy in ((12 * SS, 12 * SS), (21 * SS, 9 * SS)):
+        d.ellipse([fx, fy, fx + 6 * SS, fy + 10 * SS], fill=c)
+        d.ellipse([fx + SS, fy + 11 * SS, fx + 5 * SS, fy + 15 * SS], fill=c)
+
+
+draws = [lambda d: battery(d, 7 * SS, 13 * SS, 23 * SS, 13 * SS, 4, 1.6 * SS),
+         lambda d: antenna(d, 11 * SS, 10 * SS, 1.2 * SS, 3),
+         card_pill,
+         lambda d: d.text((20 * SS, 19 * SS), "%", font=ImageFont.truetype(BOLD, 22 * SS), anchor="mm", fill=BLUE),
+         card_clock,
+         card_steps]
+for part, draw in zip(CARDS, draws):
+    put(part, card(draw))
 
 # The title, raised.
 TW, TH = (TITLE[2] - TITLE[0]) * SS, (TITLE[3] - TITLE[1]) * SS

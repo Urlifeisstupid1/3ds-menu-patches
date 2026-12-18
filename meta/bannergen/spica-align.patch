@@ -1,0 +1,74 @@
+diff --git a/SPICA/Formats/CtrGfx/Animation/GfxAnimTransform.cs b/SPICA/Formats/CtrGfx/Animation/GfxAnimTransform.cs
+index 01125eb..a693b74 100644
+--- a/SPICA/Formats/CtrGfx/Animation/GfxAnimTransform.cs
++++ b/SPICA/Formats/CtrGfx/Animation/GfxAnimTransform.cs
+@@ -105,7 +105,7 @@ namespace SPICA.Formats.CtrGfx.Animation
+ 
+             GfxAnimTransformFlags Flags = 0;
+ 
+-            Serializer.Writer.Write(0u);
++            // (no leading word: the 10 slots start here, as Deserialize reads them; the flags live in the element)
+ 
+             for (int ElemIndex = 0; ElemIndex < 10; ElemIndex++)
+             {
+@@ -162,7 +162,7 @@ namespace SPICA.Formats.CtrGfx.Animation
+ 
+             GfxAnimVector.WriteFlagsToElem(Serializer, Position, (uint)Flags);
+ 
+-            Serializer.BaseStream.Seek(Position + 4 + 9 * 4, SeekOrigin.Begin);
++            Serializer.BaseStream.Seek(Position + 10 * 4, SeekOrigin.Begin);
+ 
+             return true;
+         }
+diff --git a/SPICA/Formats/CtrGfx/Gfx.cs b/SPICA/Formats/CtrGfx/Gfx.cs
+index dc2dfc4..8acee4c 100644
+--- a/SPICA/Formats/CtrGfx/Gfx.cs
++++ b/SPICA/Formats/CtrGfx/Gfx.cs
+@@ -630,7 +630,7 @@ namespace SPICA.Formats.CtrGfx
+                 Contents.Header = Header;
+ 
+                 Section Strings = new Section();
+-                Section Image   = new Section();
++                Section Image   = new Section(0x80);  // GPU buffers and textures start 128-aligned, as bannertool's
+ 
+                 Image.Header = new GfxSectionHeader("IMAG");
+ 
+diff --git a/SPICA/InternalsForBannerTool.cs b/SPICA/InternalsForBannerTool.cs
+new file mode 100644
+index 0000000..2543bf4
+--- /dev/null
++++ b/SPICA/InternalsForBannerTool.cs
+@@ -0,0 +1,2 @@
++[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("bannergen")]
++[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("bt")]
+diff --git a/SPICA/Serialization/BinarySerializer.cs b/SPICA/Serialization/BinarySerializer.cs
+index bcc9b10..8719406 100644
+--- a/SPICA/Serialization/BinarySerializer.cs
++++ b/SPICA/Serialization/BinarySerializer.cs
+@@ -92,7 +92,9 @@ namespace SPICA.Serialization
+ 
+             Section.Position = (int)BaseStream.Position;
+ 
++            ValueAlign = Section.Padding;  // banner tool: every value of a padded section starts aligned
+             WriteSection(Section.Values);
++            ValueAlign = 1;
+ 
+             //Set section position and lengths, where:
+             //Length is the data length, and length with header is
+@@ -107,12 +109,16 @@ namespace SPICA.Serialization
+ 
+         private RefValue CurrentValue;
+ 
++        private int ValueAlign = 1;
++
+         private void WriteSection(List<RefValue> Values, int Start = 0)
+         {
+             for (int Index = Start; Index < Values.Count; Index++)
+             {
+                 CurrentValue = Values[Index];
+ 
++                Align(ValueAlign);
++
+                 WriteValue(Values[Index]);
+             }
+ 
