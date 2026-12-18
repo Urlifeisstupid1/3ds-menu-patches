@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # The 3D banner's layout: a title, and icon cards each spinning around it on its own tilted orbit
 # (the cards always face the viewer). make_art.py draws the parts into one 256x128 picture
-# (meta/banner.png) at the TITLE, CARDS and BG places; meta/bannergen (C#, SPICA) builds meta/banner.cgfx from it.
+# (meta/banner.png) at the TITLE and CARDS places; meta/bannergen (C#, SPICA) builds meta/banner.cgfx from it.
 #   banner3d.py <layout.txt>   writes the layout for bannergen
 # Units: the banner is 26 units wide (256 picture pixels); y up; z towards the viewer.
 import math
@@ -10,7 +10,7 @@ import sys
 UNIT = 26 / 256
 CARD = 40  # card size in the picture, pixels
 SHOWN = 36  # card size on the banner (at the ring's middle depth), pixels
-TITLE, BG = (0, 0, 256, 44), (0, 88, 128, 128)
+TITLE = (0, 0, 256, 44)
 CARDS = [(2 + 42 * k, 46, 2 + 42 * k + CARD, 46 + CARD) for k in range(6)]  # battery, signal, pill, %, clock, steps
 # Each card's own orbit around the title: radius (units), tilt about x and roll about z (radians), turns per
 # loop (negative: the other way) and starting angle. Picked at random, then kept only if the card stays on
@@ -43,9 +43,9 @@ def card_at(orbit, a):
     return x, y - 1, z
 
 
-def check_orbits(camera=37.0):
+def check_orbits(camera=44.8):
     """The orbits stay on the 400x240 screen and cards switch sides only away from the text (camera distance
-    measured from a photo of the console)."""
+    from the HOME Menu's banner camera, which sits at z = 44.8)."""
     h, k = SHOWN * UNIT / 2, TITLE_SCALE
     tx0, tx1, ty0, ty1 = (10 - 128) * k * UNIT, (244 - 128) * k * UNIT, -1 - 22 * k * UNIT, -1 + 17 * k * UNIT
     for o in ORBITS:
@@ -59,10 +59,9 @@ def check_orbits(camera=37.0):
 
 
 def layout():
-    """The HOME Menu only turns the root bone to face the viewer (and leaves the screen behind the banner
-    uncleared), so: a background filling the screen, and plain (unrotated) bones under the root whose positions
-    are keyframed every STEP frames along the orbits. It draws the parts in order with no depth test, so: the
-    background, every card, the title, then front copies of the cards, moved off screen while behind the title."""
+    """Plain (unrotated) bones under the root whose positions are keyframed every STEP frames along the orbits.
+    No background: the HOME Menu's theme shows through. It draws the parts in order with no depth test, so:
+    every card, the title, then front copies of the cards, moved off screen while behind the title."""
     check_orbits()
     h, k = SHOWN * UNIT / 2, TITLE_SCALE
     bones, moves = [], []
@@ -76,8 +75,7 @@ def layout():
         bones += [("bone", f"card{n}", "banner", *at(0), 0, 0, 0, "Off"), ("bone", f"front{n}", "banner", *at(0), 0, 0, 0, "Off")]
         moves += [("move", f"card{n}", FRAMES, *[v for f in range(0, FRAMES + 1, STEP) for v in (f, *at(f))]),
                   ("move", f"front{n}", FRAMES, *[v for f in frames for v in (f, *(at(f) if near(f) else HIDDEN))])]
-    quads = [rect_quad("banner", BG, -24.0, -16.0, 24.0, 16.0)]  # (0, -1) is the middle: covers the 36x22 visible
-    quads += [rect_quad(f"card{n}", CARDS[n], -h, -h, h, h) for n in range(len(CARDS))]
+    quads = [rect_quad(f"card{n}", CARDS[n], -h, -h, h, h) for n in range(len(CARDS))]
     quads += [rect_quad("banner", TITLE, *banner_px(128 - 128 * k, 64 - 22 * k, 128 + 128 * k, 64 + 22 * k))]
     quads += [rect_quad(f"front{n}", CARDS[n], -h, -h, h, h) for n in range(len(CARDS))]
     return bones + quads + moves

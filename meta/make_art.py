@@ -99,7 +99,7 @@ extrude(icon, ptext, 2 * SS, BLUE, BLUE_DARK, vgrad(N, N, BLUE_LIGHT, BLUE))
 icon.resize((48, 48), Image.LANCZOS).save(os.path.join(HERE, "icon.png"))
 
 # --- Banner: its parts in one 256x128 picture (meta/banner3d.py has the layout) --------------------
-from banner3d import BG, CARD, CARDS, TITLE  # noqa: E402
+from banner3d import CARD, CARDS, TITLE  # noqa: E402
 atlas = Image.new("RGBA", (256 * SS, 128 * SS))
 
 
@@ -107,14 +107,6 @@ def put(part, img):
     x0, y0, x1, y1 = part
     atlas.alpha_composite(img.resize(((x1 - x0) * SS, (y1 - y0) * SS), Image.LANCZOS), (x0 * SS, y0 * SS))
 
-
-# Background: deep blue with a soft light in the middle; it fills the top screen (the HOME Menu doesn't clear
-# what is behind the banner).
-W, H = 240 * SS, 160 * SS
-bg = vgrad(W, H, (40, 130, 210), (10, 40, 100))
-glow = shape((W, H), lambda d: d.ellipse([W * 0.25, H * 0.25, W * 0.75, H * 0.75], fill=90))
-paint(bg, glow.filter(ImageFilter.GaussianBlur(14 * SS)), BLUE_LIGHT)
-put(BG, bg)
 
 # Icon cards: white rounded cards with the status bar's icons, in the HOME Menu's style.
 small = ImageFont.truetype(BOLD, 9 * SS)

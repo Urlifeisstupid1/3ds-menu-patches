@@ -36,7 +36,11 @@ static class BannerGen
             throw new Exception("not bannertool's banner model");
         string[][] lines = File.ReadAllLines(args[1]).Select(l => l.Split(' ')).ToArray();
 
-        // Bones: children of the root "banner" (a billboard, as bannertool made it).
+        // The root faces the viewer by itself (the HOME Menu's banner camera looks straight at it); as bannertool
+        // makes it, a ScreenViewpoint billboard, its children are turned away from the viewer on the console.
+        root.BillboardMode = GfxBillboardMode.Off;
+
+        // Bones: children of the root "banner".
         foreach (string[] l in lines.Where(l => l[0] == "bone"))
         {
             GfxBone parent = bones[l[2]], b = Clone(root);
