@@ -91,6 +91,7 @@ Needs [armips](https://github.com/Kingcom/armips) on PATH, Python 3, and devkitA
 | `patches/fork/` | R-YaTian's status bar layout and `%` font, as diffs from the HOME Menu's |
 | `patches/gen_patches.py` | builds `romfs/` |
 | `patches/ctrfmt.py` | LZ11, DARC, MSBT and diff helpers |
+| `patches/tev_dump.py` | prints the status bar layout's materials and their colour steps (TEV), which the preview follows |
 | `patches/check_patches.py`, `patches/test_hudfile.c`, `patches/test_romfs.c` | checks |
 | `patches/extheader_E.bin` | EU HOME Menu exheader |
 | `romfs/` | generated files bundled into the app |

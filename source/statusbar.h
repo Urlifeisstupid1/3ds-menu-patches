@@ -225,36 +225,36 @@ static void buildIcons(StatusSprites *s, const uint8_t *hud, size_t size)
         }
     s->icon[SB_COIN] = coin;
 
-    // Battery, matched pixel for pixel to a real EU console's screen: the frame is HudBatBase_01's top
-    // half mirrored down with its brightness inverted (dark ring, light inside, a dark nub). 0 to 4 bars
-    // (HudBat_02, the last one orange) shaded row by row by HudBatLgt_01's highlight; gaps unlit.
+    // Battery, with the colour steps (TEV stages) of the layout's own materials:
+    // Frame, P_Bat_00: HudBatBase_01's top half mirrored down; colour 0x32 * l + 0xFF * (1 - l) for the
+    //   texture's brightness l (its white ring comes out dark), its alpha as is.
+    // Fill, P_BatF_00 (19x10 at 8, 5): the HOME Menu slides the mask HudBatMask_00 (clear on the left,
+    //   solid on the right) to light the right part, 23aae6 (f57d41 when low); the rest is 919191 at
+    //   half opacity. Every pixel is then 2 x colour x HudBatLgt_01's alpha (its right half for the lit
+    //   part, its left half for the rest), or 2 x colour x 0x80 in the gaps between HudBat_02's bars,
+    //   which are clear when unlit.
     half = layoutTexture(hud, size, "HudBatBase_01.bclim"); full = mirror(half, true);
     Pic shell = crop(full, 0, 6, 32, 26), cells = layoutTexture(hud, size, "HudBat_02.bclim");
     Pic light = layoutTexture(hud, size, "HudBatLgt_01.bclim");
     free(half.px); free(full.px);
-    static const int dark[3] = { 0x32, 0x32, 0x32 }, well[3] = { 0xD4, 0xFF, 0xFF };
-    for (int y = 0; y < shell.h && shell.px; y++)
-        for (int x = 0; x < shell.w; x++) {
-            uint32_t v = PX(shell, x, y);
-            int l = CH(v, 0), c[3];
-            for (int k = 0; k < 3; k++) c[k] = (well[k] * (255 - l) + dark[k] * l + 127) / 255;
-            PX(shell, x, y) = RGBA32(c[0], c[1], c[2], CH(v, 3));
-        }
-    // Fill colours at the highlight's least (0x6E) and most (0xE2): blue measured, orange scaled alike.
-    static const int lo[2][3] = { { 0x1C, 0x95, 0xD9 }, { 0xD0, 0x6A, 0x37 } }, hi[2][3] = { { 0x56, 0xEE, 0xFF }, { 0xFF, 0xB4, 0x82 } };
-    static const int lit[5] = { 0, 5, 10, 14, 19 };  // round(19 * n / 4)
+    for (int i = 0; shell.px && i < shell.w * shell.h; i++) {
+        int l = CH(shell.px[i], 0), c = (0x32 * l + 0xFF * (255 - l) + 127) / 255;
+        shell.px[i] = RGBA32(c, c, c, CH(shell.px[i], 3));
+    }
+    static const int lit[5] = { 0, 5, 10, 14, 19 };  // round(19 * n / 4), lit from the right
     for (int k = 0; k < 5 && shell.px && cells.w >= 16 && cells.h >= 8 && light.w >= 8 && light.h >= 8; k++) {
         Pic bat = crop(shell, 0, 0, 32, 20);
-        int o = k == 1;
+        uint32_t on = k == 1 ? RGBA32(0xF5, 0x7D, 0x41, 255) : RGBA32(0x23, 0xAA, 0xE6, 255);
         for (int y = 0; y < 10 && bat.px; y++) {
-            int row = (int)floor((-0.125 + 1.25 * (y + 0.5) / 10) * 8);  // P_BatF_01's texture coordinates
-            int g = CH(PX(light, 7, row < 0 ? 0 : row > 7 ? 7 : row), 3);
-            int t = g <= 0x6E ? 0 : g >= 0xE2 ? 255 : (g - 0x6E) * 255 / (0xE2 - 0x6E);
-            for (int x = 0; x < lit[k]; x++) {
-                // cells tiled to 19 wide, stretched from 8 to 10 tall; a gap shows the unlit colour
-                int on = CH(PX(cells, x % 16, (2 * y + 1) * 8 / 20), 3) ? t : 0, c[3];
-                for (int i = 0; i < 3; i++) c[i] = (lo[o][i] * (255 - on) + hi[o][i] * on + 127) / 255;
-                PX(bat, 8 + x, 5 + y) = RGBA32(c[0], c[1], c[2], 255);
+            int row = (int)floor((-0.125 + 1.25 * (y + 0.5) / 10) * 8);  // P_BatF_00's second texture coordinates
+            row = row < 0 ? 0 : row > 7 ? 7 : row;
+            for (int x = 0; x < 19; x++) {
+                bool isLit = x >= 19 - lit[k], bar = CH(PX(cells, x % 16, y * 8 / 10), 3);
+                if (!isLit && !bar) continue;  // clear: the frame's white shows
+                uint32_t col = isLit ? on : RGBA32(0x91, 0x91, 0x91, 255);
+                int g = bar ? CH(PX(light, isLit ? 7 : 0, row), 3) : 0x80, c[3];
+                for (int i = 0; i < 3; i++) { c[i] = 2 * CH(col, i) * g / 255; if (c[i] > 255) c[i] = 255; }
+                blend(bat, 8 + x, 5 + y, RGBA32(c[0], c[1], c[2], 255), isLit ? 255 : 128);
             }
         }
         s->icon[SB_BATTERY0 + k] = bat;  // at (368, 0)
