@@ -481,6 +481,32 @@ static void hudImage(int i, int x, int y)
     if (hudPic(i)->px) C2D_DrawImageAt((C2D_Image){ &hudTex, &hudSub[i] }, x, y, 0, NULL, 1, 1);
 }
 
+// Columns sx..sx+sw of picture i, stretched sideways by scaleX.
+static void hudPart(int i, int sx, int sw, int x, int y, float scaleX)
+{
+    if (!hudPic(i)->px) return;
+    Tex3DS_SubTexture t = hudSub[i];
+    t.width = sw;
+    t.left += (float)sx / hudTex.width;
+    t.right = t.left + (float)sw / hudTex.width;
+    C2D_DrawImageAt((C2D_Image){ &hudTex, &t }, x, y, 0, NULL, scaleX, 1);
+}
+
+// The mode pill at (24, 1), as wide as its text: 95 px for "Internet" on a real console.
+// shortcut: wider texts are shrunk to Internet's width so the pill stays clear of the steps icon at 120;
+// check against a real console showing StreetPass.
+static void drawPill(int mode)
+{
+    static const char *labels[NET_MODES] = { "Internet", "StreetPass", "Local", "Enabled", "Disabled" };
+    float scale = fit(labels[mode], 0.33f, textWidth(labels[0], 0.33f));
+    int w = 95 + (int)roundf(textWidth(labels[mode], scale) - textWidth(labels[0], 0.33f)), mid = w - 2 * PILL_END;
+    hudPart(SB_PILL + mode, 0, PILL_END, 24, 1, 1);
+    hudPart(SB_PILL + mode, PILL_END, 1, 24 + PILL_END, 1, mid);
+    hudPart(SB_PILL + mode, PILL_END + 1, PILL_END, 24 + PILL_END + mid, 1, 1);
+    // The system font, as there; T_NetMode_00 is grey (100) on the light Enabled pill.
+    textMid(labels[mode], 24 + w / 2.0f + 1, 1, 16, scale, RGB(mode == NET_ENABLED ? 0x646464 : 0xFFFFFF), C2D_AlignCenter);
+}
+
 static const HudGlyph *hudGlyph(char c)
 {
     return c >= 32 && c < 128 && sprites.glyph[c - 32].pic.px ? &sprites.glyph[c - 32] : NULL;
@@ -511,7 +537,7 @@ static void hudText(const char *s, int x0, int x1, int align)
 // The console's state, read once a second.
 static struct {
     struct tm time;
-    bool online;
+    int net;           // NET_INTERNET..NET_DISABLED
     int signal;        // 0..3 bars
     int batteryLevel;  // 0..5, as the system reports it
     int percent;       // -1 if unknown
@@ -519,7 +545,7 @@ static struct {
     int coins;         // Play Coins, -1 if unknown
 } live = { .percent = -1, .coins = -1 };
 
-static bool mcuOk, acOk, ptmOk;
+static bool mcuOk, acOk, ptmOk, ndmOk;
 
 static int readCoins(void)
 {
@@ -543,9 +569,17 @@ static void readLive(void)
 {
     time_t now = time(NULL);
     live.time = *gmtime(&now);  // the 3DS clock has no time zone: its time is the local time
+    // The mode the HOME Menu shows: its network state byte (3dbrew, Configuration Memory: 2 Internet,
+    // 3/4/6 Local, 7 Disabled, anything else Enabled), and StreetPass while NDM runs it.
+    u8 state = OS_SharedConfig->network_state;
     u32 wifi = 0;
-    live.online = acOk && R_SUCCEEDED(ACU_GetWifiStatus(&wifi)) && wifi != 0;
-    live.signal = live.online ? osGetWifiStrength() : 0;
+    ndmState ndm;
+    live.net = state == 2 || (acOk && R_SUCCEEDED(ACU_GetWifiStatus(&wifi)) && wifi) ? NET_INTERNET
+             : state == 3 || state == 4 || state == 6 ? NET_LOCAL
+             : state == 7 ? NET_DISABLED
+             : ndmOk && R_SUCCEEDED(NDMU_GetCurrentState(&ndm)) && ndm == NDM_STATE_CEC_WORKING ? NET_STREETPASS
+             : NET_ENABLED;
+    live.signal = live.net == NET_INTERNET ? osGetWifiStrength() : 0;
     u8 level = 0, percent = 0;
     if (ptmOk && R_SUCCEEDED(PTMU_GetBatteryLevel(&level))) live.batteryLevel = level;
     live.percent = mcuOk && R_SUCCEEDED(MCUHWC_GetBatteryLevel(&percent)) ? (percent > 100 ? 100 : percent) : -1;
@@ -583,11 +617,8 @@ static void drawStatusBar(void)
                  live.percent);
     snprintf(minutes, sizeof minutes, "%02d%s%s", t->tm_min, ampm ? (t->tm_hour < 12 ? "am" : "pm") : "", battery);
 
-    hudImage(SB_SIGNAL0 + (live.signal > 3 ? 3 : live.signal), 0, 1);
-    if (live.online) {
-        hudImage(SB_PILL, 24, 1);
-        textMid("Internet", 72.5f, 1, 16, 0.33f, RGB(0xFFFFFF), C2D_AlignCenter);  // the system font, as there
-    }
+    hudImage(live.net == NET_INTERNET ? SB_SIGNAL0 + (live.signal > 3 ? 3 : live.signal) : SB_ANTENNA + live.net, 0, 1);
+    drawPill(live.net);
     // Steps and Play Coins take turns every 6, 12 or 24 s, unless one is chosen.
     int mode = values[OPT_WALKCOIN];
     if (mode == 0) mode = (osGetTime() / (3000 << values[OPT_SPEED])) % 2 ? 2 : 1;
@@ -733,6 +764,7 @@ int main(void)
     romfsInit();
     cfguInit();
     acOk = R_SUCCEEDED(acInit());
+    ndmOk = R_SUCCEEDED(ndmuInit());
     ptmOk = R_SUCCEEDED(ptmuInit());
     mcuOk = R_SUCCEEDED(mcuHwcInit());
     live.coins = readCoins();
@@ -834,6 +866,7 @@ int main(void)
     if (mcuOk) mcuHwcExit();
     if (ptmOk) ptmuExit();
     if (acOk) acExit();
+    if (ndmOk) ndmuExit();
     if (hudReady) C3D_TexDelete(&hudTex);
     statusSpritesFree(&sprites);
     C2D_TextBufDelete(textBuf);

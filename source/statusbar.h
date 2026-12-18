@@ -10,8 +10,15 @@
 
 typedef struct { int w, h; uint32_t *px; } Pic;  // pixels 0xRRGGBBAA, rows top to bottom
 
-enum { SB_SIGNAL0, SB_SIGNAL1, SB_SIGNAL2, SB_SIGNAL3, SB_PILL, SB_WALK, SB_COIN,
+// Network modes, in the order of the HOME Menu's texts (lau_connect0..4) and its NetMode animation frames.
+enum { NET_INTERNET, NET_STREETPASS, NET_LOCAL, NET_ENABLED, NET_DISABLED, NET_MODES };
+
+// SB_SIGNAL0..3: Internet with 0 to 3 bars. SB_ANTENNA + mode: each mode with no bars.
+// SB_PILL + mode: the mode pill's ends and one middle column (PILL_KIT wide, see drawPill).
+enum { SB_SIGNAL0, SB_SIGNAL1, SB_SIGNAL2, SB_SIGNAL3, SB_ANTENNA, SB_PILL = SB_ANTENNA + NET_MODES,
+       SB_WALK = SB_PILL + NET_MODES, SB_COIN,
        SB_BATTERY0, SB_BATTERY1, SB_BATTERY2, SB_BATTERY3, SB_BATTERY4, SB_ICONS };
+enum { PILL_END = 9, PILL_KIT = 2 * PILL_END + 1 };
 
 typedef struct { Pic pic; int left, advance; } HudGlyph;  // drawn at pen + left; pen moves by advance
 
@@ -160,8 +167,13 @@ static void material(Pic p, uint32_t black, uint32_t white)
 
 static void buildIcons(StatusSprites *s, const uint8_t *hud, size_t size)
 {
-    // Signal: symbol (6x16, the middle of an 8 px texture) and 0 to 3 bars, blue with a white edge.
-    Pic sym = layoutTexture(hud, size, "HudNetAtnL_10.bclim"), bars = layoutTexture(hud, size, "HudNetAtnR_10.bclim");
+    // Signal: symbol (6x16, the middle of an 8 px texture) and 0 to 3 bars, in the mode's colour with a
+    // white edge. P_NetAntL/R_00's TEV picks the colour from the material's colours by the mode: buffer
+    // colour (Internet), konst 1 (StreetPass), 3 (Local), 2 (Enabled), 0 (Disabled, which also swaps the
+    // symbol for HudNetAtnL_12 and shows no bars).
+    static const uint32_t antenna[NET_MODES] = { 0x28B4F0FF, 0x50DC3CFF, 0xF0783CFF, 0x787878FF, 0x808080FF };
+    Pic sym = layoutTexture(hud, size, "HudNetAtnL_10.bclim"), off = layoutTexture(hud, size, "HudNetAtnL_12.bclim"),
+        bars = layoutTexture(hud, size, "HudNetAtnR_10.bclim");
     int ends[3], n = 0;
     for (int x = 0; x < bars.w && n < 3; x++) {
         bool on = false, next = false;
@@ -171,37 +183,43 @@ static void buildIcons(StatusSprites *s, const uint8_t *hud, size_t size)
         }
         if (on && !next) ends[n++] = x + 1;  // right edge of each bar
     }
-    for (int k = 0; k < 4 && sym.px && n == 3; k++) {
-        Pic m = picNew(25, 18);
+    for (int k = 0; k < 4 + NET_MODES && sym.px && off.px && off.w == sym.w && n == 3; k++) {
+        int mode = k < SB_ANTENNA ? NET_INTERNET : k - SB_ANTENNA, nbars = k < SB_ANTENNA ? k : 0;
+        Pic m = picNew(25, 18), src = mode == NET_DISABLED ? off : sym;
         for (int y = 0; y < 16 && m.px; y++) {
-            for (int x = 1; x < 7; x++) PX(m, x, y + 1) = PX(sym, x, y);
-            for (int x = 0; x < (k ? ends[k - 1] : 0); x++) PX(m, x + 7, y + 1) = PX(bars, x, y);
+            for (int x = 1; x < 7; x++) PX(m, x, y + 1) = PX(src, x, y);
+            for (int x = 0; x < (nbars ? ends[nbars - 1] : 0); x++) PX(m, x + 7, y + 1) = PX(bars, x, y);
         }
-        s->icon[SB_SIGNAL0 + k] = tint(m, RGBA32(0x28, 0xB4, 0xF0, 255), RGBA32(255, 255, 255, 255));  // at (0, 1)
+        s->icon[k] = tint(m, antenna[mode], RGBA32(255, 255, 255, 255));  // at (0, 1)
         free(m.px);
     }
     free(sym.px);
+    free(off.px);
     free(bars.px);
 
-    // Mode pill, as the layout draws it: P_NetModeBase_00 (white at 200/255) with P_NetMode_00 (blue,
-    // 1 px smaller each side) on it. The texture is the pill's left end; its last column stretches across
-    // the middle and the right end mirrors it. The blue (51bbed) varies only +-7% with the texture's
-    // brightness, as on a real console.
-    // shortcut: 95 px wide as measured for "Internet" on an EU console (the layout says 110; the HOME
-    // Menu resizes it), check other languages' widths when translating.
-    enum { PW = 95 };
-    Pic cap = layoutTexture(hud, size, "HudNetModeL_00.bclim"), pill = picNew(PW, 18);
-    for (int y = 0; y < 18 && pill.px && cap.w == 8 && cap.h == 16; y++)
-        for (int x = 0; x < PW; x++) {
-            int bx = x < 8 ? x : x >= PW - 8 ? PW - 1 - x : 7;
-            PX(pill, x, y) = RGBA32(255, 255, 255, CH(PX(cap, bx, y * 16 / 18), 3) * 200 / 255);
-            if (x < 1 || x > PW - 2 || y < 1 || y > 16) continue;
-            int ix = x - 1, cx = ix < 8 ? ix : ix >= PW - 10 ? PW - 3 - ix : 7;
-            double f = 0.92 + 0.14 * CH(PX(cap, 7, y - 1), 0) / 255;
-            blend(pill, x, y, RGBA32((int)(0x51 * f), (int)fmin(255, 0xBB * f), (int)fmin(255, 0xED * f), 255), CH(PX(cap, cx, y - 1), 3));
-        }
-    if (cap.w != 8 || cap.h != 16) { free(pill.px); pill.px = NULL; }  // not the texture this was made for
-    s->icon[SB_PILL] = pill;  // at (24, 1)
+    // Mode pills, as the layout draws them: P_NetModeBase_00 (white at 200/255) with P_NetMode_00 (the
+    // mode's colour, from the NetMode animation; 1 px smaller each side) on it. The texture is the pill's
+    // left end; its last column stretches across the middle and the right end mirrors it. The colour
+    // varies only +-7% with the texture's brightness, as on a real console. Each kit is both ends and one
+    // middle column; drawPill stretches that column to the text's width, as the HOME Menu resizes the pane.
+    static const uint32_t pillColor[NET_MODES] = { 0x51BBEDFF, 0x4DD93AFF, 0xE57F32FF, 0xE5E6E6FF, 0x919191FF };
+    enum { PW = PILL_KIT };
+    Pic cap = layoutTexture(hud, size, "HudNetModeL_00.bclim");
+    for (int k = 0; k < NET_MODES && cap.w == 8 && cap.h == 16; k++) {
+        Pic pill = picNew(PW, 18);
+        uint32_t c = pillColor[k];
+        for (int y = 0; y < 18 && pill.px; y++)
+            for (int x = 0; x < PW; x++) {
+                int bx = x < 8 ? x : x >= PW - 8 ? PW - 1 - x : 7;
+                PX(pill, x, y) = RGBA32(255, 255, 255, CH(PX(cap, bx, y * 16 / 18), 3) * 200 / 255);
+                if (x < 1 || x > PW - 2 || y < 1 || y > 16) continue;
+                int ix = x - 1, cx = ix < 8 ? ix : ix >= PW - 10 ? PW - 3 - ix : 7;
+                double f = 0.92 + 0.14 * CH(PX(cap, 7, y - 1), 0) / 255;
+                blend(pill, x, y, RGBA32((int)fmin(255, CH(c, 0) * f), (int)fmin(255, CH(c, 1) * f),
+                                         (int)fmin(255, CH(c, 2) * f), 255), CH(PX(cap, cx, y - 1), 3));
+            }
+        s->icon[SB_PILL + k] = pill;  // at (24, 1)
+    }
     free(cap.px);
 
     // Steps and Play Coins: 20x20 from the middle of the mirrored 32x32 texture.
