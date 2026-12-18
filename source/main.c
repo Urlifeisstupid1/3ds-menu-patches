@@ -463,8 +463,8 @@ static bool hudAtlas(void)
         if (y + p->h > H) { atlasWhy = "full"; return false; }
         for (int py = 0; py < p->h; py++)
             for (int px = 0; px < p->w; px++) {
-                // 8x8 tiles in Morton order; the texture's first row is the picture's bottom.
-                int tx = x + px, ty = H - 1 - (y + py), m = 0;
+                // 8x8 tiles in Morton order, top row first, as the system font's sheets (texel() reads them so).
+                int tx = x + px, ty = y + py, m = 0;
                 for (int b = 0; b < 3; b++) m |= ((tx >> b) & 1) << (2 * b) | ((ty >> b) & 1) << (2 * b + 1);
                 tex[((ty / 8) * (W / 8) + tx / 8) * 64 + m] = PX(*p, px, py);
             }
