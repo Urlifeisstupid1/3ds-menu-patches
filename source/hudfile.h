@@ -131,6 +131,71 @@ static bool applyPatch(uint8_t *data, size_t size, const uint8_t *pat, size_t pa
 
 // Writes data as LZ11 using literals only (every flag byte 0): valid for any LZ11 decoder,
 // about 1/8 bigger than the input, and needs no compressor on the 3DS.
+// Reads size bytes at off from a RomFS image; false on failure.
+typedef bool (*ReadAt)(void *ctx, uint64_t off, void *buf, uint32_t size);
+
+static uint32_t le32(const uint8_t *p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
+
+// Whether a RomFS entry's UTF-16 name (at name, len bytes, inside a table of end bytes) is the ASCII name n.
+static bool romfsName(const uint8_t *table, uint32_t name, uint32_t len, uint32_t end, const char *n, size_t nl)
+{
+    if (len != nl * 2 || name > end || len > end - name) return false;
+    for (size_t i = 0; i < nl; i++)
+        if (table[name + 2 * i] != (uint8_t)n[i] || table[name + 2 * i + 1]) return false;
+    return true;
+}
+
+// One file of a RomFS image ("font/Hud_JP.bcfnt"), whole and malloc'd; NULL if missing or damaged.
+// The image may start with its IVFC header: level 3 then follows the master hash, aligned to its block size.
+static uint8_t *romfsFile(ReadAt read, void *ctx, const char *path, size_t *size)
+{
+    uint8_t h[0x60];
+    uint64_t l3 = 0;
+    if (!read(ctx, 0, h, sizeof h)) return NULL;
+    if (!memcmp(h, "IVFC", 4)) {
+        if (le32(h + 0x4C) > 16) return NULL;
+        uint64_t block = 1u << le32(h + 0x4C);
+        l3 = (0x60 + le32(h + 0x08) + block - 1) / block * block;
+        if (!read(ctx, l3, h, 0x28)) return NULL;
+    }
+    // level 3 header: directory entries at 0x0C (size 0x10), file entries at 0x1C (0x20), file data at 0x24
+    uint32_t dOff = le32(h + 0x0C), dSize = le32(h + 0x10), fOff = le32(h + 0x1C), fSize = le32(h + 0x20);
+    uint64_t data = l3 + le32(h + 0x24);
+    if (le32(h) != 0x28 || dSize < 0x18 || fSize < 0x20 || dSize > 0x100000 || fSize > 0x100000) return NULL;
+    uint8_t *dirs = malloc(dSize + 1), *files = malloc(fSize + 1), *out = NULL;
+    if (!dirs || !files || !read(ctx, l3 + dOff, dirs, dSize) || !read(ctx, l3 + fOff, files, fSize)) goto done;
+
+    // Directory entry: sibling 0x04, first child 0x08, first file 0x0C, name length 0x14, name 0x18.
+    // File entry: sibling 0x04, data offset 0x08 (u64), size 0x10 (u64), name length 0x1C, name 0x20.
+    uint32_t dir = 0, steps = 0;
+    for (;;) {
+        const char *slash = strchr(path, '/');
+        size_t nl = slash ? (size_t)(slash - path) : strlen(path);
+        bool last = !slash;
+        uint32_t e = le32(dirs + dir + (last ? 0x0C : 0x08));
+        for (; e != 0xFFFFFFFF; e = le32((last ? files : dirs) + e + 0x04)) {
+            if (++steps > 100000 || e > (last ? fSize : dSize) - (last ? 0x20 : 0x18)) goto done;  // loops, bad offsets
+            const uint8_t *t = last ? files : dirs;
+            if (romfsName(t, e + (last ? 0x20 : 0x18), le32(t + e + (last ? 0x1C : 0x14)), last ? fSize : dSize, path, nl)) break;
+        }
+        if (e == 0xFFFFFFFF) goto done;
+        if (last) {
+            uint64_t off = le32(files + e + 0x08) | (uint64_t)le32(files + e + 0x0C) << 32;
+            uint64_t n = le32(files + e + 0x10) | (uint64_t)le32(files + e + 0x14) << 32;
+            if (n > 0x1000000 || !(out = malloc(n ? n : 1))) goto done;
+            if (!read(ctx, data + off, out, (uint32_t)n)) { free(out); out = NULL; goto done; }
+            *size = n;
+            goto done;
+        }
+        dir = e;
+        path = slash + 1;
+    }
+done:
+    free(dirs);
+    free(files);
+    return out;
+}
+
 static bool writeLz11Literal(const char *path, const uint8_t *data, size_t size)
 {
     if (size >= 1 << 24) return false;

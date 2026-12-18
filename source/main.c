@@ -6,6 +6,7 @@
 #include <time.h>
 #include "statusbar.h"
 #include <dirent.h>
+#include <malloc.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -81,12 +82,63 @@ static bool copyFile(const char *src, const char *dst)
     return ok;
 }
 
-// One of our files, made from the console's own copy (in the HOME Menu's romfs, mounted as home:)
-// and our diff. NULL if the file is missing or is not the one the diff was made for.
+// The HOME Menu's RomFS. fs:USER refuses another title's RomFS whatever the permissions (0xD9004676),
+// so it is read through PxiFS0, the FS <-> Process9 interface, which Process9 decrypts and Luma3DS hands
+// out with svcControlService, as Checkpoint and 3dssavesync do.
+static Handle pxi;
+static FSPXI_Archive homeArchive;
+static FSPXI_File homeRomfs;
+
+static Result __attribute__((naked)) svcControlService(u32 op, Handle *out, const char *name)
+{
+    __asm__ volatile("svc 0xB0\n\tbx lr");
+}
+
+static Result openHome(void)
+{
+    s64 luma;
+    if (R_FAILED(svcGetSystemInfo(&luma, 0x10000, 0))) return 0xFFFFFFFF;  // not Luma3DS: no svcControlService
+    u32 arch[4] = { 0x00009802, 0x00040030, MEDIATYPE_NAND, 0 };
+    // Title access: content 0, NCCH section 0 (RomFS), a mask allowing every content type, no seed.
+    u32 file[9] = { 0, 0, 0, 0x3F };
+    Result rc = svcControlService(0 /* steal client session */, &pxi, "PxiFS0");
+    if (R_SUCCEEDED(rc))
+        rc = FSPXI_OpenArchive(pxi, &homeArchive, ARCHIVE_SAVEDATA_AND_CONTENT, (FS_Path){ PATH_BINARY, sizeof arch, arch });
+    if (R_SUCCEEDED(rc))
+        rc = FSPXI_OpenFile(pxi, &homeRomfs, homeArchive, (FS_Path){ PATH_BINARY, sizeof file, file }, FS_OPEN_READ, 0);
+    return rc;
+}
+
+static void closeHome(void)
+{
+    if (homeRomfs) FSPXI_CloseFile(pxi, homeRomfs);
+    if (homeArchive) FSPXI_CloseArchive(pxi, homeArchive);
+    if (pxi) svcCloseHandle(pxi);
+}
+
+// PXI reads go through page-aligned buffers in whole 0x1000-byte blocks.
+static bool homeRead(void *ctx, uint64_t off, void *buf, uint32_t size)
+{
+    enum { CHUNK = 0x10000 };
+    u8 *b = homeRomfs ? memalign(0x1000, CHUNK) : NULL;
+    bool ok = b != NULL;
+    while (ok && size) {
+        u64 start = off & ~0xFFFULL;
+        u32 skip = off - start, n = size < CHUNK - skip ? size : CHUNK - skip, got = 0;
+        ok = R_SUCCEEDED(FSPXI_ReadFile(pxi, homeRomfs, &got, start, b, (skip + n + 0xFFF) & ~0xFFF)) && got >= skip + n;
+        if (ok) memcpy(buf, b + skip, n);
+        buf = (u8 *)buf + n, off += n, size -= n;
+    }
+    free(b);
+    return ok;
+}
+
+// One of our files, made from the console's own copy (a path in the HOME Menu's RomFS) and our diff.
+// NULL if the file is missing or is not the one the diff was made for.
 static uint8_t *buildFile(const char *home, bool lz, const char *dif, size_t *size)
 {
     size_t rawSize, srcSize = 0, difSize;
-    uint8_t *raw = readFile(home, &rawSize), *d = readFile(dif, &difSize);
+    uint8_t *raw = romfsFile(homeRead, NULL, home, &rawSize), *d = readFile(dif, &difSize);
     uint8_t *src = raw && lz ? lz11Decompress(raw, rawSize, &srcSize) : raw;
     if (src == raw) srcSize = rawSize;
     uint8_t *out = src && d ? applyDiff(src, srcSize, d, difSize, size) : NULL;
@@ -173,7 +225,7 @@ static bool installMessages(bool install)
         snprintf(dst + strlen(dst), sizeof dst - strlen(dst), "/hud_msbt_LZ.bin");
         snprintf(src, sizeof src, "romfs:/msbt/%s/d%dz%da%d.dif", e->d_name, values[OPT_DATE], values[OPT_ZERO],
                  values[OPT_CLOCK] == 2);
-        snprintf(home, sizeof home, "home:/message_hud/%s/hud_msbt_LZ.bin", e->d_name);
+        snprintf(home, sizeof home, "message_hud/%s/hud_msbt_LZ.bin", e->d_name);
         size_t size;
         uint8_t *msbt = buildFile(home, true, src, &size);
         ok &= msbt && writeLz11Literal(dst, msbt, size);
@@ -576,26 +628,6 @@ static float maxScroll(void) { return fmaxf(0, 2 + NUM_OPTIONS * PITCH - (PITCH 
 
 static const char *regionName = "Unknown region";  // set at start
 
-// libctru's romfsMountFromTitle expects the RomFS level-3 header at offset 0. If FS hands back
-// the IVFC wrapper instead, find level 3 ourselves. Returns why it failed, to show on screen.
-static Result mountHome(void)
-{
-    Result rc = romfsMountFromTitle(0x0004003000009802ULL, MEDIATYPE_NAND, "home");
-    if (R_SUCCEEDED(rc)) return rc;
-    u32 arch[4] = { 0x00009802, 0x00040030, MEDIATYPE_NAND, 0 }, file[5] = { 0 }, ivfc[0x60 / 4], n = 0;
-    Handle fd;
-    Result open = FSUSER_OpenFileDirectly(&fd, ARCHIVE_SAVEDATA_AND_CONTENT, (FS_Path){ PATH_BINARY, sizeof arch, arch },
-                                          (FS_Path){ PATH_BINARY, sizeof file, file }, FS_OPEN_READ, 0);
-    if (R_FAILED(open)) return open;
-    if (R_FAILED(FSFILE_Read(fd, &n, 0, ivfc, sizeof ivfc)) || n != sizeof ivfc || ivfc[0] != 0x43465649  // "IVFC"
-        || ivfc[0x4C / 4] > 16) {
-        FSFILE_Close(fd);
-        return rc;
-    }
-    u32 block = 1u << ivfc[0x4C / 4];  // level 3 starts at the next block after the header and master hash
-    return romfsMountFromFile(fd, (0x60 + ivfc[0x08 / 4] + block - 1) & ~(block - 1), "home");
-}
-
 static void drawTop(int cursor, const char *status, u32 statusColor)
 {
     C2D_DrawRectangle(0, 0, 0, 400, 240, RGB(0xF2EBB2), RGB(0xF2EBB2), RGB(0xF2E9A3), RGB(0xF2E9A3));
@@ -715,13 +747,13 @@ int main(void)
     bool supported = region == CFG_REGION_EUR;
 
     // The HOME Menu's own files, read from the console: the app ships only our changes to them.
-    Result homeRc = supported ? mountHome() : 0;
+    Result homeRc = supported ? openHome() : 0;
     bool home = supported && R_SUCCEEDED(homeRc);
     static char cantRead[48];
     snprintf(cantRead, sizeof cantRead, "Can't read HOME Menu files (%08lX).", homeRc);
     if (home) {
-        hudBase = buildFile("home:/hud_LZ.bin", true, "romfs:/hud.dif", &hudSize);
-        fontData = buildFile("home:/font/Hud_JP.bcfnt", false, "romfs:/font.dif", &fontSize);
+        hudBase = buildFile("hud_LZ.bin", true, "romfs:/hud.dif", &hudSize);
+        fontData = buildFile("font/Hud_JP.bcfnt", false, "romfs:/font.dif", &fontSize);
     }
     const char *status = region == CFG_REGION_JPN ? "Japan isn't supported yet."
                        : region == CFG_REGION_USA ? "US support is coming soon."
@@ -807,8 +839,8 @@ int main(void)
     C2D_TextBufDelete(textBuf);
     C2D_Fini();
     C3D_Fini();
+    closeHome();
     cfguExit();
-    if (home) romfsUnmount("home");
     free(hudBase);
     free(fontData);
     romfsExit();
