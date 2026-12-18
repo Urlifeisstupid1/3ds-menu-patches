@@ -200,9 +200,12 @@ CIA_PRODUCT	:=	CTR-H-MTWK
 
 cia: $(TARGET).cia
 
-$(TARGET).cia: $(TARGET).elf meta/app.rsf meta/icon.png meta/banner.png meta/banner.wav
+$(TARGET).cia: $(TARGET).elf meta/app.rsf meta/icon.png meta/banner.png meta/banner.wav meta/banner3d.py
 	@mkdir -p $(BUILD)
-	bannertool makebanner -i meta/banner.png -a meta/banner.wav -o $(BUILD)/banner.bnr
+	bannertool makebanner -i meta/banner.png -a meta/banner.wav -o $(BUILD)/flat.bnr
+	python3 meta/banner3d.py --check $(BUILD)/flat.bnr
+	python3 meta/banner3d.py $(BUILD)/flat.bnr $(BUILD)/banner.cgfx
+	bannertool makebanner -ci $(BUILD)/banner.cgfx -a meta/banner.wav -o $(BUILD)/banner.bnr
 	bannertool makesmdh -s "$(APP_TITLE)" -l "$(APP_DESCRIPTION)" -p "$(APP_AUTHOR)" -i meta/icon.png -o $(BUILD)/icon.icn
 	makerom -f cia -o $@ -elf $< -rsf meta/app.rsf -target t \
 		-icon $(BUILD)/icon.icn -banner $(BUILD)/banner.bnr \

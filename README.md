@@ -95,7 +95,7 @@ Needs [armips](https://github.com/Kingcom/armips) on PATH, Python 3, and devkitA
 | `patches/check_patches.py`, `patches/test_hudfile.c`, `patches/test_romfs.c` | checks |
 | `patches/extheader_E.bin` | EU HOME Menu exheader |
 | `romfs/` | generated files bundled into the app |
-| `meta/` | CIA icon, banner, banner sound and makerom settings |
+| `meta/` | CIA icon, banner, banner sound and makerom settings; `banner3d.py` turns the banner picture into a layered 3D model at build time (needs Python 3) |
 
 ## Help wanted: Japanese version
 

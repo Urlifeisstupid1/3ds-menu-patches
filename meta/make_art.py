@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-# Draws the HOME Menu icon (48x48), banner (256x128) and banner sound for the CIA. Needs Pillow.
-# Everything is drawn here (no console files): a shaded, extruded look, drawn at 4x and scaled down.
-import math, os, struct, wave
+# Draws the HOME Menu icon (48x48), the 3D banner's picture (256x128, see banner3d.py) and the banner
+# sound for the CIA. Needs Pillow. Everything is drawn here, in the HOME Menu's style (no console files),
+# at 4x and scaled down.
+import math, os, struct, sys, wave
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
 BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 SS = 4  # supersampling
 CREAM_TOP, CREAM_BOTTOM = (250, 245, 205), (238, 224, 150)  # the app's colours
@@ -52,17 +54,29 @@ def extrude(canvas, mask, depth, side_top, side_bottom, face):
         paint(canvas, mask, face)
 
 
-def battery(d, x, y, w, h, level, s):
-    """A shaded battery: white shell, blue fill, highlight band."""
-    r = h * 0.28
-    d.rounded_rectangle([x, y, x + w, y + h], r, fill=BLUE_DARK + (255,))
-    d.rounded_rectangle([x + s, y + s, x + w - s, y + h - s], r - s, fill=WHITE + (255,))
-    nub = h * 0.3
-    d.rounded_rectangle([x + w + s * 0.5, y + nub, x + w + s * 2.2, y + h - nub], s * 0.6, fill=BLUE_DARK + (255,))
-    i = s * 2.2
-    fx = x + i + (w - 2 * i) * level
-    d.rounded_rectangle([x + i, y + i, fx, y + h - i], r * 0.5, fill=GREEN + (255,))
-    d.rounded_rectangle([x + i, y + i, fx, y + i + (h - 2 * i) * 0.38], r * 0.4, fill=(170, 240, 170, 255))
+def battery(d, x, y, w, h, lit, s):
+    """A battery in the HOME Menu's style: dark rounded shell, nub, 4 blue bars with gaps."""
+    d.rounded_rectangle([x, y, x + w, y + h], h * 0.22, fill=(50, 50, 50, 255))
+    d.rounded_rectangle([x + w - s * 0.2, y + h * 0.3, x + w + s * 1.6, y + h * 0.7], s * 0.5, fill=(50, 50, 50, 255))
+    d.rounded_rectangle([x + s, y + s, x + w - s, y + h - s], h * 0.15, fill=(235, 235, 235, 255))
+    gap, i = s * 0.8, s * 1.8
+    bw = (w - 2 * i - 3 * gap) / 4
+    for k in range(4):
+        bx = x + i + k * (bw + gap)
+        on = k >= 4 - lit  # lit from the right, as the HOME Menu
+        d.rectangle([bx, y + i, bx + bw, y + h - i], fill=((35, 170, 230) if on else (200, 200, 200)) + (255,))
+        if on:
+            d.rectangle([bx, y + i, bx + bw, y + i + (h - 2 * i) * 0.35], fill=(130, 210, 245, 255))
+
+
+def antenna(d, x, y, s, bars):
+    """The HOME Menu's signal icon shape: an "i" and up to 3 rising bars, blue."""
+    c = (40, 180, 240, 255)
+    d.ellipse([x, y, x + 4 * s, y + 4 * s], fill=c)
+    d.rectangle([x + 1.2 * s, y + 5 * s, x + 2.8 * s, y + 15 * s], fill=c)
+    for k in range(bars):
+        h = (5 + 4 * k) * s
+        d.rectangle([x + (6 + 5 * k) * s, y + 15 * s - h, x + (9 + 5 * k) * s, y + 15 * s], fill=c)
 
 
 # --- Icon: a glossy battery on a cream tile -------------------------------------------------------
@@ -73,77 +87,78 @@ paint(icon, tile, vgrad(N, N, CREAM_TOP, CREAM_BOTTOM))
 gloss = shape((N, N), lambda d: d.ellipse([-N * 0.3, -N * 0.75, N * 1.3, N * 0.42], fill=70))
 paint(icon, Image.composite(gloss, Image.new("L", (N, N)), tile), WHITE)
 body = Image.new("RGBA", (N, N))
-battery(ImageDraw.Draw(body), 7 * SS, 11 * SS, 30 * SS, 17 * SS, 1, 2 * SS)
+battery(ImageDraw.Draw(body), 7 * SS, 11 * SS, 30 * SS, 17 * SS, 4, 2 * SS)
 body = body.getchannel("A")
 shadow(icon, body, (SS, 3 * SS), 2 * SS, 110)
 b = ImageDraw.Draw(icon)
-battery(b, 7 * SS, 11 * SS, 30 * SS, 17 * SS, 0.72, 2 * SS)
+battery(b, 7 * SS, 11 * SS, 30 * SS, 17 * SS, 3, 2 * SS)
 pct = ImageFont.truetype(BOLD, 17 * SS)
 ptext = shape((N, N), lambda d: d.text((24 * SS, 38 * SS), "%", font=pct, anchor="mm", fill=255))
 shadow(icon, ptext, (0, SS), SS, 90)
 extrude(icon, ptext, 2 * SS, BLUE, BLUE_DARK, vgrad(N, N, BLUE_LIGHT, BLUE))
 icon.resize((48, 48), Image.LANCZOS).save(os.path.join(HERE, "icon.png"))
 
-# --- Banner: a tilted status bar slab over an extruded title ---------------------------------------
-W, H = 256 * SS, 128 * SS
-banner = vgrad(W, H, CREAM_TOP, CREAM_BOTTOM)
-glow = shape((W, H), lambda d: d.ellipse([W * 0.1, -H * 0.4, W * 0.9, H * 0.7], fill=110))
-paint(banner, glow.filter(ImageFilter.GaussianBlur(20 * SS)), WHITE)
-dots = ImageDraw.Draw(banner)
-for x in range(14, 244, 8):
-    dots.ellipse([(x - 1.2) * SS, 73.8 * SS, (x + 1.2) * SS, 76.2 * SS], fill=(196, 184, 120, 255))
+# --- Banner: the parts of the 3D banner, in one 256x128 picture (meta/banner3d.py puts them together) ---
+from banner3d import BG, DOTS, FACE, PIECES, SIDE, TITLE  # noqa: E402  (the layout lives there)
+atlas = Image.new("RGBA", (256 * SS, 128 * SS))
 
-# The status bar's face, flat, then leaned back in perspective.
-FW, FH = 212 * SS, 30 * SS
+
+def put(part, img):
+    x0, y0, x1, y1 = part
+    atlas.alpha_composite(img.resize(((x1 - x0) * SS, (y1 - y0) * SS), Image.LANCZOS), (x0 * SS, y0 * SS))
+
+
+def where(part):
+    return next(rect for p, rect, _, _ in PIECES if p == part)
+
+
+# Background (shown further back and larger): cream, a soft light, the slab's shadow.
+bx0, by0, bx1, by1 = where(BG)
+W, H = (bx1 - bx0) * SS, (by1 - by0) * SS
+bg = vgrad(W, H, CREAM_TOP, CREAM_BOTTOM)
+glow = shape((W, H), lambda d: d.ellipse([W * 0.1, -H * 0.4, W * 0.9, H * 0.7], fill=110))
+paint(bg, glow.filter(ImageFilter.GaussianBlur(20 * SS)), WHITE)
+fx0, fy0, fx1, fy1 = where(FACE)
+slab = shape((W, H), lambda d: d.rounded_rectangle([(fx0 - bx0) * SS, (fy0 - by0) * SS, (fx1 - bx0) * SS,
+                                                     (fy1 + 5 - by0) * SS], 9 * SS, fill=255))
+shadow(bg, slab, (0, 8 * SS), 5 * SS, 90)
+put(BG, bg)
+
+# The dotted line, as in the app.
+x0, y0, x1, y1 = DOTS
+dots = Image.new("RGBA", ((x1 - x0) * SS, (y1 - y0) * SS))
+for x in range(2, x1 - x0, 8):
+    ImageDraw.Draw(dots).ellipse([(x - 1.2) * SS, 0.8 * SS, (x + 1.2) * SS, 3.2 * SS], fill=(196, 184, 120, 255))
+put(DOTS, dots)
+
+# The slab's front edge.
+put(SIDE, vgrad((SIDE[2] - SIDE[0]) * SS, (SIDE[3] - SIDE[1]) * SS, (150, 200, 225), (70, 130, 170)))
+
+# The slab's face: a status bar drawn in the HOME Menu's style.
+FW, FH = (FACE[2] - FACE[0]) * SS, (FACE[3] - FACE[1]) * SS
 face = Image.new("RGBA", (FW, FH))
 fd = ImageDraw.Draw(face)
 fd.rounded_rectangle([0, 0, FW - 1, FH - 1], 9 * SS, fill=WHITE + (255,))
-for k, hgt in enumerate((7, 11, 15)):  # signal bars
-    fd.rounded_rectangle([(12 + k * 6) * SS, (22 - hgt) * SS, (16 + k * 6) * SS, 22 * SS], SS, fill=BLUE + (255,))
-fd.rounded_rectangle([34 * SS, 7 * SS, 82 * SS, 23 * SS], 8 * SS, fill=BLUE + (255,))
-fd.rounded_rectangle([34 * SS, 7 * SS, 82 * SS, 14 * SS], 6 * SS, fill=BLUE_LIGHT + (255,))
-small = ImageFont.truetype(BOLD, 11 * SS)
-fd.text((58 * SS, 15.5 * SS), "12h", font=small, anchor="mm", fill=WHITE)
-fd.text((120 * SS, 15.5 * SS), "11:29pm", font=small, anchor="mm", fill=INK)
-fd.text((166 * SS, 15.5 * SS), "90%", font=small, anchor="mm", fill=BLUE_DARK)
-battery(fd, 180 * SS, 8 * SS, 19 * SS, 14 * SS, 0.9, 1.5 * SS)
-X0, Y0, Y1, LEAN = 22 * SS, 12 * SS, 46 * SS, 10 * SS  # where it goes; top edge narrower by LEAN each side
-quad = [X0 + LEAN, Y0, X0, Y1, X0 + FW, Y1, X0 + FW - LEAN, Y0]  # top-left, bottom-left, bottom-right, top-right
+antenna(fd, 9 * SS, 7.5 * SS, SS, 3)
+fd.rounded_rectangle([32 * SS, 6 * SS, 84 * SS, 24 * SS], 9 * SS, fill=(81, 187, 237, 255))
+fd.rounded_rectangle([33 * SS, 7 * SS, 83 * SS, 15 * SS], 7 * SS, fill=(130, 210, 245, 255))
+small = ImageFont.truetype(BOLD, 9 * SS)
+fd.text((58 * SS, 15.5 * SS), "Internet", font=small, anchor="mm", fill=WHITE)
+big = ImageFont.truetype(BOLD, 11 * SS)  # what the app changes: the clock (am/pm) and the battery %
+fd.text((122 * SS, 15.5 * SS), "11:29pm", font=big, anchor="mm", fill=INK)
+fd.text((182 * SS, 15.5 * SS), "90%", font=small, anchor="rm", fill=INK)
+battery(fd, 186 * SS, 9 * SS, 17 * SS, 12 * SS, 4, 1.4 * SS)
+put(FACE, face)
 
-
-def perspective(src, quad, size):
-    """Maps src onto the quad (the inverse map Pillow wants, solved for the 8 coefficients)."""
-    w, h = src.size
-    dst = [(quad[i], quad[i + 1]) for i in range(0, 8, 2)]
-    srcp = [(0, 0), (0, h), (w, h), (w, 0)]
-    rows, rhs = [], []
-    for (x, y), (u, v) in zip(dst, srcp):
-        rows.append([x, y, 1, 0, 0, 0, -u * x, -u * y]); rhs.append(u)
-        rows.append([0, 0, 0, x, y, 1, -v * x, -v * y]); rhs.append(v)
-    n = 8  # Gaussian elimination
-    m = [r + [b] for r, b in zip(rows, rhs)]
-    for c in range(n):
-        p = max(range(c, n), key=lambda r: abs(m[r][c]))
-        m[c], m[p] = m[p], m[c]
-        for r in range(n):
-            if r != c:
-                f = m[r][c] / m[c][c]
-                m[r] = [a - f * b for a, b in zip(m[r], m[c])]
-    coeffs = [m[i][n] / m[i][i] for i in range(n)]
-    return src.transform(size, Image.PERSPECTIVE, coeffs, Image.BICUBIC)
-
-
-tilted = perspective(face, quad, (W, H))
-slab = tilted.getchannel("A")
-shadow(banner, slab, (0, 7 * SS), 4 * SS, 100)
-extrude(banner, slab, 5 * SS, (150, 200, 225), (70, 130, 170), None)  # sides; the face goes on next
-banner.alpha_composite(tilted)
-
-title = ImageFont.truetype(BOLD, 29 * SS)
-text = shape((W, H), lambda d: d.text((W // 2, 98 * SS), "Menu Tweaks", font=title, anchor="mm", fill=255))
-shadow(banner, text, (0, 6 * SS), 3 * SS, 110)
-extrude(banner, text, 4 * SS, BLUE, BLUE_DARK, vgrad(W, H, BLUE_LIGHT, BLUE))
-banner.resize((256, 128), Image.LANCZOS).save(os.path.join(HERE, "banner.png"))
+# The title, raised.
+TW, TH = (TITLE[2] - TITLE[0]) * SS, (TITLE[3] - TITLE[1]) * SS
+title = Image.new("RGBA", (TW, TH))
+text = shape((TW, TH), lambda d: d.text((TW // 2, TH // 2 - 2 * SS), "Menu Tweaks",
+                                        font=ImageFont.truetype(BOLD, 29 * SS), anchor="mm", fill=255))
+shadow(title, text, (0, 5 * SS), 3 * SS, 110)
+extrude(title, text, 4 * SS, BLUE, BLUE_DARK, vgrad(TW, TH, BLUE_LIGHT, BLUE))
+put(TITLE, title)
+atlas.resize((256, 128), Image.LANCZOS).save(os.path.join(HERE, "banner.png"))
 
 # Banner sound: a short two-note chime (the HOME Menu plays it when the icon is selected)
 RATE = 22050
