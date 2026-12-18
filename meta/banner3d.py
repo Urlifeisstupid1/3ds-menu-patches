@@ -17,8 +17,8 @@ CARDS = [(2 + 42 * k, 46, 2 + 42 * k + CARD, 46 + CARD) for k in range(6)]  # ba
 # screen and never switches from behind the title to in front of it while over the text (check_orbits).
 ORBITS = [(12.53, -0.19, -0.10, 2, 0.0), (12.94, 0.18, 0.32, -1, 1.0), (12.38, 0.24, 0.15, 1, 2.1),
           (12.69, -0.16, 0.36, -2, 3.3), (11.31, 0.21, -0.45, 2, 4.2), (11.12, 0.21, 0.46, -1, 5.3)]
-FRAMES = 1500              # one loop (25 s at 60 fps): a turn takes 12.5 or 25 s
-STEP = 10                  # frames between position keys
+FRAMES = 3000              # one loop (50 s at 60 fps): a turn takes 25 or 50 s
+STEP = 20                  # frames between position keys
 HIDDEN = (300.0, 0.0, 0.0)  # where a front copy waits while its card is behind the title: far off screen
 TITLE_SCALE = 0.8          # the title's size, so the orbits fit around it on screen
 
