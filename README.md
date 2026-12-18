@@ -106,7 +106,10 @@ from a Japanese console on system version **11.17**. With GodMode9:
 2. Go to `[1:] SYSNAND CTRNAND` → `title` → `00040030` → `00008202` → `content`.
 3. Press A on the `.app` file (the biggest, if there are several), then **NCCH image options…** →
    **Decrypt file (0:/gm9/out)**.
-4. The decrypted file is in `gm9/out/` on the SD card.
+4. Power off, put the SD card in your PC, and send me the decrypted `.app` from `gm9/out/`.
+
+That one file is all I need: it holds the HOME Menu's code, exheader and status bar files. Your system
+version is shown at the bottom right of System Settings (for example `11.17.0-50E`).
 
 There is also a [guide for dumping the HOME Menu](https://3ds.codeberg.page/homemenu/).
 
