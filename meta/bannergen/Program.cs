@@ -144,7 +144,9 @@ static class BannerGen
                 SetField(anim, "Header", new SPICA.Formats.CtrGfx.GfxRevHeader { MagicNumber = 0x4D4E4143 /* CANM */, Revision = 0x05000000 });
                 g.SkeletalAnimations.Add(anim);
             }
-            anim.Elements.Add(new GfxAnimationElement { Name = b.Name, PrimitiveType = GfxPrimitiveType.Transform, Content = t });
+            var elem = new GfxAnimationElement { Name = b.Name, PrimitiveType = GfxPrimitiveType.Transform, Content = t };
+            SetField(elem, "Name2", b.Name); // the bone the track drives, as in Nintendo's banners (SPICA leaves it empty)
+            anim.Elements.Add(elem);
         }
 
         Gfx.Save(args[2], g);

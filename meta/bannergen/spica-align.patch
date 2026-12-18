@@ -50,6 +50,27 @@ index 01125eb..a693b74 100644
  
              return true;
          }
+diff --git a/SPICA/Formats/CtrGfx/Animation/GfxAnimation.cs b/SPICA/Formats/CtrGfx/Animation/GfxAnimation.cs
+index 2203d2e..7ef403c 100644
+--- a/SPICA/Formats/CtrGfx/Animation/GfxAnimation.cs
++++ b/SPICA/Formats/CtrGfx/Animation/GfxAnimation.cs
+@@ -26,7 +26,7 @@ namespace SPICA.Formats.CtrGfx.Animation
+ 
+         public GfxDict<GfxAnimationElement> Elements;
+ 
+-        public GfxMetaData MetaData;
++        public GfxDict<GfxMetaData> MetaData; // a dictionary (count + pointer) like everywhere else in CGFX
+ 
+         private const string MatCoordScaleREx = @"Materials\[""(.+)""\]\.TextureCoordinators\[(\d)\]\.Scale";
+         private const string MatCoordRotREx   = @"Materials\[""(.+)""\]\.TextureCoordinators\[(\d)\]\.Rotate";
+@@ -47,6 +47,7 @@ namespace SPICA.Formats.CtrGfx.Animation
+         public GfxAnimation()
+         {
+             Elements = new GfxDict<GfxAnimationElement>();
++            MetaData = new GfxDict<GfxMetaData>();
+         }
+ 
+         public H3DAnimation ToH3DAnimation()
 diff --git a/SPICA/Formats/CtrGfx/Gfx.cs b/SPICA/Formats/CtrGfx/Gfx.cs
 index dc2dfc4..8acee4c 100644
 --- a/SPICA/Formats/CtrGfx/Gfx.cs
