@@ -316,6 +316,13 @@ static float textWidth(const char *str, float scale)
     return w;
 }
 
+// The scale at which str fits in maxW: the 3DS font is wider than it looks, so measure.
+static float fit(const char *str, float scale, float maxW)
+{
+    float w = textWidth(str, scale);
+    return w > maxW ? scale * maxW / w : scale;
+}
+
 // flags: 0 (x is the left), C2D_AlignCenter (the centre) or C2D_AlignRight (the right).
 static void text(const char *str, float x, float y, float scale, u32 color, u32 flags)
 {
@@ -351,7 +358,7 @@ static void drawTab(float x, float w, int corners, const char *label, const char
     Stop body[] = { { 0, RGB(0x8A8A8A) }, { 0.12f, RGB(0x7C7C7C) }, { 0.6f, RGB(0x707070) }, { 1, RGB(0x666666) } };
     fillShape(x, y + 2, w, h - 2, 21, corners, body, 4);
     float keyW = glyph ? textWidth(key, 0.56f) + 4 : textWidth(key, 0.36f) + 11 + 5;
-    float labelW = textWidth(label, T_TAB);
+    float labelScale = fit(label, T_TAB, w - 6 - keyW - 14), labelW = textWidth(label, labelScale);
     float centre = corners & TOP_LEFT ? x + 6 + (w - 6) / 2 : x + (w - 6) / 2;
     float kx = roundf(centre - (labelW + keyW) / 2), ly = y + 3.5f, lh = h - 3;
     if (glyph) {
@@ -360,7 +367,7 @@ static void drawTab(float x, float w, int corners, const char *label, const char
         fillRound(kx, ly + (lh - 15) / 2, keyW - 5, 15, 4, ALL, RGB(0xFFFFFF));
         textMid(key, kx + (keyW - 5) / 2, ly + (lh - 15) / 2 - 0.5f, 15, 0.36f, RGB(0x6C6C6C), C2D_AlignCenter);
     }
-    textMid(label, kx + keyW, ly, lh, T_TAB, RGB(0xFFFFFF), 0);
+    textMid(label, kx + keyW, ly, lh, labelScale, RGB(0xFFFFFF), 0);
 }
 
 // Only draw inside this box of the bottom screen (it is turned sideways in memory).
@@ -569,6 +576,26 @@ static float maxScroll(void) { return fmaxf(0, 2 + NUM_OPTIONS * PITCH - (PITCH 
 
 static const char *regionName = "Unknown region";  // set at start
 
+// libctru's romfsMountFromTitle expects the RomFS level-3 header at offset 0. If FS hands back
+// the IVFC wrapper instead, find level 3 ourselves. Returns why it failed, to show on screen.
+static Result mountHome(void)
+{
+    Result rc = romfsMountFromTitle(0x0004003000009802ULL, MEDIATYPE_NAND, "home");
+    if (R_SUCCEEDED(rc)) return rc;
+    u32 arch[4] = { 0x00009802, 0x00040030, MEDIATYPE_NAND, 0 }, file[5] = { 0 }, ivfc[0x60 / 4], n = 0;
+    Handle fd;
+    Result open = FSUSER_OpenFileDirectly(&fd, ARCHIVE_SAVEDATA_AND_CONTENT, (FS_Path){ PATH_BINARY, sizeof arch, arch },
+                                          (FS_Path){ PATH_BINARY, sizeof file, file }, FS_OPEN_READ, 0);
+    if (R_FAILED(open)) return open;
+    if (R_FAILED(FSFILE_Read(fd, &n, 0, ivfc, sizeof ivfc)) || n != sizeof ivfc || ivfc[0] != 0x43465649  // "IVFC"
+        || ivfc[0x4C / 4] > 16) {
+        FSFILE_Close(fd);
+        return rc;
+    }
+    u32 block = 1u << ivfc[0x4C / 4];  // level 3 starts at the next block after the header and master hash
+    return romfsMountFromFile(fd, (0x60 + ivfc[0x08 / 4] + block - 1) & ~(block - 1), "home");
+}
+
 static void drawTop(int cursor, const char *status, u32 statusColor)
 {
     C2D_DrawRectangle(0, 0, 0, 400, 240, RGB(0xF2EBB2), RGB(0xF2EBB2), RGB(0xF2E9A3), RGB(0xF2E9A3));
@@ -585,7 +612,7 @@ static void drawTop(int cursor, const char *status, u32 statusColor)
     for (int i = 0; i < 2; i++, y += 26) {
         fillRound(px + 18, y, tagW, 20, 5, ALL, RGB(0x609CB4));
         textMid(tags[i], px + 18 + tagW / 2, y, 20, T_TAG, RGB(0xFFFFFF), C2D_AlignCenter);
-        textMid(facts[i], px + 18 + tagW + 10, y, 20, T_SMALL, RGB(0x615A4B), 0);
+        textMid(facts[i], px + 18 + tagW + 10, y, 20, fit(facts[i], T_SMALL, pw - 46 - tagW), RGB(0x615A4B), 0);
     }
     C2D_Text t;
     C2D_TextParse(&t, textBuf, help[cursor]);
@@ -593,7 +620,8 @@ static void drawTop(int cursor, const char *status, u32 statusColor)
     C2D_DrawText(&t, C2D_WithColor | C2D_WordWrap, px + 18, y + 6, 0, T_SMALL * TEXT_BOOST, T_SMALL * TEXT_BOOST,
                  RGB(0x8C8466), pw - 36);
     text(regionName, 17, 212, T_SMALL, RGB(0x8C8466), 0);
-    text(status, 383, 212, T_SMALL, statusColor, C2D_AlignRight);
+    float statusW = 366 - textWidth(regionName, T_SMALL) - 12;
+    textMid(status, 383, 212 - 1, lineHeight(T_SMALL), fit(status, T_SMALL, statusW), statusColor, C2D_AlignRight);
 }
 
 static void drawBottom(int cursor)
@@ -610,12 +638,13 @@ static void drawBottom(int cursor)
         Stop face[] = { { 0, RGB(0xFEFCF4) }, { 1, RGB(0xEEEBDF) } };
         fillShape(ROW_X - 1, y - 1, ROW_W + 2, ROW_H + 2.5f, 9, ALL, edge, 2);
         fillShape(ROW_X, y, ROW_W, ROW_H, 8, ALL, face, 2);
-        textMid(options[i].name, ROW_X + 9, y, ROW_H, T_ROW, RGB(0x615A4B), 0);
+        textMid(options[i].name, ROW_X + 9, y, ROW_H, fit(options[i].name, T_ROW, ROW_W / 2 - 13), RGB(0x615A4B), 0);
         // The value in the right half: tap its left side to go back, its right side to go on.
         float vx = ROW_X + ROW_W / 2, vw = ROW_W / 2 - 6;
         textMid("<", vx, y, ROW_H, T_ROW, RGB(0xB1A96D), 0);
         textMid(">", vx + vw, y, ROW_H, T_ROW, RGB(0xB1A96D), C2D_AlignRight);
-        textMid(options[i].choices[values[i]], vx + vw / 2, y, ROW_H, T_ROW,
+        const char *value = options[i].choices[values[i]];
+        textMid(value, vx + vw / 2, y, ROW_H, fit(value, T_ROW, vw - 2 * textWidth("<", T_ROW) - 8),
                 values[i] ? RGB(0x1C93C2) : RGB(0x8C8466), C2D_AlignCenter);
         if (i == cursor) drawFocus(ROW_X, y, ROW_W, ROW_H, 8);
     }
@@ -666,7 +695,7 @@ int main(void)
     C2D_Prepare();
     C3D_RenderTarget *top = C2D_CreateScreenTarget(GFX_TOP, GFX_LEFT);
     C3D_RenderTarget *bottom = C2D_CreateScreenTarget(GFX_BOTTOM, GFX_LEFT);
-    textBuf = C2D_TextBufNew(2048);
+    textBuf = C2D_TextBufNew(4096);  // fit() measures text too
     fontLine = fontGetInfo(fontGetSystemFont())->lineFeed * 30.0f / fontGetGlyphInfo(fontGetSystemFont())->cellHeight;
     listTop = ceilf(3 + lineHeight(T_SMALL));
     romfsInit();
@@ -686,7 +715,10 @@ int main(void)
     bool supported = region == CFG_REGION_EUR;
 
     // The HOME Menu's own files, read from the console: the app ships only our changes to them.
-    bool home = supported && R_SUCCEEDED(romfsMountFromTitle(0x0004003000009802ULL, MEDIATYPE_NAND, "home"));
+    Result homeRc = supported ? mountHome() : 0;
+    bool home = supported && R_SUCCEEDED(homeRc);
+    static char cantRead[48];
+    snprintf(cantRead, sizeof cantRead, "Can't read HOME Menu files (%08lX).", homeRc);
     if (home) {
         hudBase = buildFile("home:/hud_LZ.bin", true, "romfs:/hud.dif", &hudSize);
         fontData = buildFile("home:/font/Hud_JP.bcfnt", false, "romfs:/font.dif", &fontSize);
@@ -694,7 +726,7 @@ int main(void)
     const char *status = region == CFG_REGION_JPN ? "Japan isn't supported yet."
                        : region == CFG_REGION_USA ? "US support is coming soon."
                        : !supported ? "Only EU consoles are supported."
-                       : !home ? "Can't read the HOME Menu files."
+                       : !home ? cantRead
                        : !hudBase || !fontData ? "This HOME Menu isn't supported." : "";
     supported = supported && hudBase && fontData;
     hudReady = supported && statusSpritesBuild(&sprites, hudBase, hudSize, fontData, fontSize) && hudAtlas();
