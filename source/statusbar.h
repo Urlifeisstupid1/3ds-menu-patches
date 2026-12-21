@@ -14,11 +14,12 @@ typedef struct { int w, h; uint32_t *px; } Pic;  // pixels 0xRRGGBBAA, rows top 
 enum { NET_INTERNET, NET_STREETPASS, NET_LOCAL, NET_ENABLED, NET_DISABLED, NET_MODES };
 
 // SB_SIGNAL0..3: Internet with 0 to 3 bars. SB_ANTENNA + mode: each mode with no bars.
-// SB_WAVE1..3: StreetPass with 1 to 3 waves.
+// SB_WAVE1..3: StreetPass with 1 to 3 waves. SB_LOCAL1..3: Local with 1 to 3 bars. SB_BATTERY0..3 and SB_BATGLOW..SB_BATFULL: the Bat animation's
+// frames 0 to 6 (1 orange bar, 2 to 4 blue bars; charging: orange glow and plug, taking turns; charged).
 // SB_PILL + mode: the mode pill's ends and one middle column (PILL_KIT wide, see drawPill).
 enum { SB_SIGNAL0, SB_SIGNAL1, SB_SIGNAL2, SB_SIGNAL3, SB_ANTENNA, SB_PILL = SB_ANTENNA + NET_MODES,
        SB_WALK = SB_PILL + NET_MODES, SB_COIN,
-       SB_BATTERY0, SB_BATTERY1, SB_BATTERY2, SB_BATTERY3, SB_BATTERY4, SB_WAVE1, SB_WAVE2, SB_WAVE3, SB_ICONS };
+       SB_BATTERY0, SB_BATTERY1, SB_BATTERY2, SB_BATTERY3, SB_BATGLOW, SB_BATPLUG, SB_BATFULL, SB_WAVE1, SB_WAVE2, SB_WAVE3, SB_LOCAL1, SB_LOCAL2, SB_LOCAL3, SB_ICONS };
 enum { PILL_END = 9, PILL_KIT = 2 * PILL_END + 1 };
 
 typedef struct { uint16_t code; Pic pic; int left, advance; } HudGlyph;  // drawn at pen + left; pen moves by advance
@@ -199,20 +200,22 @@ static void buildIcons(StatusSprites *s, const uint8_t *hud, size_t size)
 {
     // Signal: symbol (6x16, the middle of an 8 px texture) and what goes right of it, in the mode's colour
     // with a white edge. P_NetAntL/R_00's TEV picks the colour from the material's colours by the mode:
-    // buffer colour (Internet), konst 1 (StreetPass), 3 (Local), 2 (Enabled), 0 (Disabled). Internet shows
-    // 0-3 bars; StreetPass a person with 0-3 waves (NetAtnCnt, SB_WAVE1..3); Disabled NetAtn's last frame,
-    // the dotted symbol HudNetAtnL_13 with a crossed box.
+    // buffer colour (Internet), konst 1 (StreetPass), 3 (Local), 2 (Enabled), 0 (Disabled). NetAtn's frames:
+    // 0-3 Internet with 0-3 bars, 4-7 Local (the pair HudNetAtnL_12) with 0-3 bars, 8 Enabled (the dotted
+    // HudNetAtnL_13), 9 Disabled (dotted, with a crossed box); NetAtnCnt: StreetPass, a person with 0-3
+    // waves. Unlit bars show faintly behind (grey 90 at a quarter, measured on console screenshots).
     static const uint32_t antenna[NET_MODES] = { 0x28B4F0FF, 0x50DC3CFF, 0xF0783CFF, 0x787878FF, 0x808080FF };
     Pic sym = layoutTexture(hud, size, "HudNetAtnL_10.bclim"), person = layoutTexture(hud, size, "HudNetAtnL_11.bclim"),
-        dot = layoutTexture(hud, size, "HudNetAtnL_13.bclim"), bars = layoutTexture(hud, size, "HudNetAtnR_10.bclim"),
+        dot = layoutTexture(hud, size, "HudNetAtnL_13.bclim"), pair = layoutTexture(hud, size, "HudNetAtnL_12.bclim"), bars = layoutTexture(hud, size, "HudNetAtnR_10.bclim"),
         waves = layoutTexture(hud, size, "HudNetAtnR_11.bclim"), off = layoutTexture(hud, size, "HudNetAtnR_12.bclim");
     int8_t barShape[256], waveShape[256];
     bool ok = bars.w * bars.h <= 256 && waves.w * waves.h <= 256 && shapes(bars, barShape) == 3 && shapes(waves, waveShape) == 3;
     for (int k = 0; k < SB_ICONS && ok; k++) {
-        int mode = k < SB_ANTENNA ? NET_INTERNET : k < SB_PILL ? k - SB_ANTENNA : k >= SB_WAVE1 ? NET_STREETPASS : -1;
+        int mode = k < SB_ANTENNA ? NET_INTERNET : k < SB_PILL ? k - SB_ANTENNA : k >= SB_LOCAL1 ? NET_LOCAL
+                 : k >= SB_WAVE1 ? NET_STREETPASS : -1;
         if (mode < 0) continue;
-        int i = k < SB_ANTENNA ? k : k >= SB_WAVE1 ? k - SB_WAVE1 + 1 : 0;  // bars or waves shown
-        Pic left = mode == NET_DISABLED ? dot : mode == NET_STREETPASS ? person : sym;
+        int i = k < SB_ANTENNA ? k : k >= SB_LOCAL1 ? k - SB_LOCAL1 + 1 : k >= SB_WAVE1 ? k - SB_WAVE1 + 1 : 0;
+        Pic left = mode >= NET_ENABLED ? dot : mode == NET_STREETPASS ? person : mode == NET_LOCAL ? pair : sym;
         Pic right = mode == NET_DISABLED ? off : mode == NET_STREETPASS ? waves : bars;
         if (!left.px || left.w != 8 || left.h != 16 || !right.px || right.w > 18 || right.h != 16) continue;
         Pic m = picNew(25, 18);
@@ -224,10 +227,15 @@ static void buildIcons(StatusSprites *s, const uint8_t *hud, size_t size)
         }
         s->icon[k] = tint(m, antenna[mode], RGBA32(255, 255, 255, 255));  // at (0, 1)
         free(m.px);
+        for (int y = 0; y < 16 && s->icon[k].px && (mode == NET_INTERNET || mode == NET_LOCAL || mode == NET_ENABLED); y++)
+            for (int x = 0; x < bars.w; x++)
+                if (!CH(PX(s->icon[k], x + 7, y + 1), 3) && CH(PX(bars, x, y), 3))
+                    PX(s->icon[k], x + 7, y + 1) = RGBA32(0x90, 0x90, 0x90, CH(PX(bars, x, y), 3) * 62 / 255);
     }
     free(sym.px);
     free(person.px);
     free(dot.px);
+    free(pair.px);
     free(bars.px);
     free(waves.px);
     free(off.px);
@@ -294,10 +302,10 @@ static void buildIcons(StatusSprites *s, const uint8_t *hud, size_t size)
         int l = CH(shell.px[i], 0), c = (0x32 * l + 0xFF * (255 - l) + 127) / 255;
         shell.px[i] = RGBA32(c, c, c, CH(shell.px[i], 3));
     }
-    static const int lit[5] = { 0, 5, 10, 14, 19 };  // round(19 * n / 4), lit from the right
-    for (int k = 0; k < 5 && shell.px && cells.w >= 16 && cells.h >= 8 && light.w >= 8 && light.h >= 8; k++) {
+    static const int lit[4] = { 5, 10, 14, 19 };  // round(19 * n / 4), lit from the right
+    for (int k = 0; k < 4 && shell.px && cells.w >= 16 && cells.h >= 8 && light.w >= 8 && light.h >= 8; k++) {
         Pic bat = crop(shell, 0, 0, 32, 20);
-        uint32_t on = k == 1 ? RGBA32(0xF5, 0x7D, 0x41, 255) : RGBA32(0x23, 0xAA, 0xE6, 255);
+        uint32_t on = k == 0 ? RGBA32(0xF5, 0x7D, 0x41, 255) : RGBA32(0x23, 0xAA, 0xE6, 255);
         for (int y = 0; y < 10 && bat.px; y++) {
             int row = (int)floor((-0.125 + 1.25 * (y + 0.5) / 10) * 8);  // P_BatF_00's second texture coordinates
             row = row < 0 ? 0 : row > 7 ? 7 : row;
@@ -312,6 +320,29 @@ static void buildIcons(StatusSprites *s, const uint8_t *hud, size_t size)
         }
         s->icon[SB_BATTERY0 + k] = bat;  // at (368, 0)
     }
+    // Charging, frames 4-6. Glow, P_BatF_01: f57d41, 2 x colour x HudBatLgt_01's alpha (its right edge).
+    // Plug, P_BatF_03 over P_BatF_02 (323232): ff732e (charging) or 23afe6 (charged) halfway to 919191,
+    // at 2 x the alpha of HudBatPlg_01 (its top half, mirrored down): clear in the plug's shape.
+    Pic plug = layoutTexture(hud, size, "HudBatPlg_01.bclim");
+    for (int k = 0; k < 3 && shell.px && light.h >= 8 && plug.w == 16 && plug.h == 8; k++) {
+        Pic bat = crop(shell, 0, 0, 32, 20);
+        uint32_t c = k == 1 ? 0xFF732EFF : 0x23AFE6FF;
+        for (int y = 0; y < 10 && bat.px; y++)
+            for (int x = 0; x < 19; x++) {
+                int row = (int)floor((-0.125 + 1.25 * (y + 0.5) / 10) * 8), v = (2 * y + 1) * 8 / 10, o[3];
+                row = row < 0 ? 0 : row > 7 ? 7 : row;
+                int a = 2 * CH(PX(plug, (2 * x + 1) * 8 / 19, v < 8 ? v : 15 - v), 3);
+                if (a > 255) a = 255;
+                for (int i = 0; i < 3; i++) {
+                    o[i] = k == 0 ? 2 * CH(0xF57D41FF, i) * CH(PX(light, 7, row), 3) / 255
+                                  : (0x32 * (255 - a) + (CH(c, i) + 0x91) / 2 * a) / 255;
+                    if (o[i] > 255) o[i] = 255;
+                }
+                blend(bat, 8 + x, 5 + y, RGBA32(o[0], o[1], o[2], 255), 255);
+            }
+        s->icon[SB_BATGLOW + k] = bat;
+    }
+    free(plug.px);
     free(shell.px);
     free(cells.px);
     free(light.px);

@@ -626,12 +626,22 @@ static struct {
     int net;           // NET_INTERNET..NET_DISABLED
     int signal;        // 0..3 bars
     int batteryLevel;  // 0..5, as the system reports it
+    bool adapter, charging;
     int percent;       // -1 if unknown
     u32 steps;         // today
     int coins;         // Play Coins, -1 if unknown
 } live = { .percent = -1, .coins = -1 };
 
-static bool mcuOk, acOk, ptmOk, ndmOk;
+static bool mcuOk, ptmOk, ndmOk;
+static Handle cecd;  // StreetPass
+
+// Whether StreetPass is busy, as the HOME Menu asks (its 0x653FC): cecd's GetCecStateAbbreviated, not idle.
+static bool cecBusy(void)
+{
+    u32 *cmd = getThreadCommandBuffer();
+    cmd[0] = IPC_MakeHeader(0xE, 0, 0);
+    return cecd && R_SUCCEEDED(svcSendSyncRequest(cecd)) && R_SUCCEEDED(cmd[1]) && (u8)cmd[2] > 1;
+}
 
 static int readCoins(void)
 {
@@ -675,19 +685,28 @@ static void readLive(void)
 {
     time_t now = time(NULL);
     live.time = *gmtime(&now);  // the 3DS clock has no time zone: its time is the local time
-    // The mode the HOME Menu shows: its network state byte (3dbrew, Configuration Memory: 2 Internet,
-    // 3/4/6 Local, 7 Disabled, anything else Enabled), and StreetPass while NDM runs it.
+    // The mode as the HOME Menu picks it (its 0xEF654): the network state byte says 2 Internet, 3/4/6 Local,
+    // 7 Disabled. Otherwise Local while NDM gives the radio to local play; StreetPass while NDM leaves it
+    // free or to StreetPass, cecd is busy and StreetPass is on in the settings (config block 0xD0000);
+    // else Enabled. Internet and Local show the signal byte (0-3) as bars.
     u8 state = OS_SharedConfig->network_state;
-    u32 wifi = 0;
-    ndmState ndm;
-    live.net = state == 2 || (acOk && R_SUCCEEDED(ACU_GetWifiStatus(&wifi)) && wifi) ? NET_INTERNET
+    ndmExclusiveState ex = NDM_EXCLUSIVE_STATE_INFRASTRUCTURE;
+    if (ndmOk) NDMU_GetExclusiveState(&ex);
+    u16 streetPass = 1;  // the HOME Menu can't fail to read it; assume on if we can't
+    CFGU_GetConfigInfoBlk2(sizeof streetPass, 0xD0000, &streetPass);
+    live.net = state == 2 ? NET_INTERNET
              : state == 3 || state == 4 || state == 6 ? NET_LOCAL
              : state == 7 ? NET_DISABLED
-             : ndmOk && R_SUCCEEDED(NDMU_GetCurrentState(&ndm)) && ndm == NDM_STATE_CEC_WORKING ? NET_STREETPASS
+             : ex == NDM_EXCLUSIVE_STATE_LOCAL_COMMUNICATIONS ? NET_LOCAL
+             : (ex == NDM_EXCLUSIVE_STATE_NONE || ex == NDM_EXCLUSIVE_STATE_STREETPASS
+                || ex == NDM_EXCLUSIVE_STATE_STREETPASS_DATA) && cecBusy() && streetPass ? NET_STREETPASS
              : NET_ENABLED;
-    live.signal = live.net == NET_INTERNET ? osGetWifiStrength() : 0;
-    u8 level = 0, percent = 0;
-    if (ptmOk && R_SUCCEEDED(PTMU_GetBatteryLevel(&level))) live.batteryLevel = level;
+    live.signal = osGetWifiStrength();
+    // Plug, charging and the system's level, from the byte the HOME Menu reads (its 0xEEF70).
+    u8 bat = OS_SharedConfig->led_battery, percent = 0;
+    live.adapter = bat & 1;
+    live.charging = bat >> 1 & 1;
+    live.batteryLevel = bat >> 2 & 7;
     live.percent = mcuOk && R_SUCCEEDED(MCUHWC_GetBatteryLevel(&percent)) ? (percent > 100 ? 100 : percent) : -1;
     live.steps = ptmOk ? stepsToday(now) : 0;
 }
@@ -711,10 +730,12 @@ static void drawStatusBar(void)
                  live.percent);
     snprintf(minutes, sizeof minutes, "%02d%s%s", t->tm_min, ampm ? (t->tm_hour < 12 ? "am" : "pm") : "", battery);
 
-    int waves = osGetTime() / 1000 % 4;  // StreetPass: 0 to 3 waves, about a second each (filmed on a console)
-    hudImage(live.net == NET_INTERNET     ? SB_SIGNAL0 + (live.signal > 3 ? 3 : live.signal)
-             : live.net == NET_STREETPASS && waves ? SB_WAVE1 + waves - 1
-                                                  : SB_ANTENNA + live.net, 0, 1);
+    int bars = live.signal > 3 ? 0 : live.signal;
+    int waves = osGetTime() / 1000 % 4;  // NetAtnCnt: 0 to 3 waves, 60 frames each
+    hudImage(live.net == NET_INTERNET                 ? SB_SIGNAL0 + bars
+             : live.net == NET_LOCAL && bars           ? SB_LOCAL1 + bars - 1
+             : live.net == NET_STREETPASS && waves     ? SB_WAVE1 + waves - 1
+                                                       : SB_ANTENNA + live.net, 0, 1);
     drawPill(live.net);
     // Steps and Play Coins take turns every 6, 12 or 24 s, unless one is chosen.
     int mode = values[OPT_WALKCOIN];
@@ -729,13 +750,20 @@ static void drawStatusBar(void)
     hudText(hour, 278 + dx, 298 + dx, 2);  // T_TimeL_00 is right-aligned: "2:34", not "2 :34"
     if (values[OPT_COLON] || t->tm_sec % 2 == 0) hudText(":", 296 + dx, 303 + dx, 1);  // shown on even seconds
     hudText(minutes, 305 + dx, 368, 0);
-    // Bars: the system's level, or with "25% per bar" one bar for each full 25% (statusbatteryicon.s).
+    // Battery, as the HOME Menu draws it (its 0xEF538 and the once-a-second 0x17CC74): plugged in, the
+    // charging glow on odd seconds and the plug on even ones, or the charged plug. Otherwise level 0-2 is
+    // one orange bar (blinking at 0-1: hidden on odd seconds) and 3-5 two to four bars. The level is the
+    // system's, or with "25% per bar" one bar for each full 25% (statusbatteryicon.s).
     int level = live.batteryLevel;
     if (values[OPT_ICON] && live.percent >= 0) {
         int p = live.percent;
         level = p > 75 ? 5 : p > 50 ? 4 : p > 25 ? 3 : p > 5 ? 2 : p > 1 ? 1 : 0;
     }
-    hudImage(SB_BATTERY0 + (level > 1 ? level - 1 : 0), 368, 0);
+    bool odd = t->tm_sec % 2;
+    if (live.adapter)
+        hudImage(!live.charging ? SB_BATFULL : odd ? SB_BATGLOW : SB_BATPLUG, 368, 0);
+    else if (level > 1 || !odd)
+        hudImage(SB_BATTERY0 + (level > 2 ? level - 2 : 0), 368, 0);
 }
 
 // --- Screens ---------------------------------------------------------------------------------------
@@ -875,7 +903,7 @@ int main(int argc, char **argv)
     L = languageFor(language);
     updStart(!envIsHomebrew());
     patchHash = hashFiles("romfs:/", 2166136261u);
-    acOk = R_SUCCEEDED(acInit());
+    srvGetServiceHandle(&cecd, "cecd:u");
     ndmOk = R_SUCCEEDED(ndmuInit());
     ptmOk = R_SUCCEEDED(ptmuInit());
     mcuOk = R_SUCCEEDED(mcuHwcInit());
@@ -1006,7 +1034,7 @@ int main(int argc, char **argv)
     updStop();
     if (mcuOk) mcuHwcExit();
     if (ptmOk) ptmuExit();
-    if (acOk) acExit();
+    if (cecd) svcCloseHandle(cecd);
     if (ndmOk) ndmuExit();
     if (hudReady) C3D_TexDelete(&hudTex);
     statusSpritesFree(&sprites);
