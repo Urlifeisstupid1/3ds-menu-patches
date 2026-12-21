@@ -323,16 +323,18 @@ static void buildIcons(StatusSprites *s, const uint8_t *hud, size_t size)
     }
     // Charging, frames 4-6. Glow, P_BatF_01: f57d41, 2 x colour x HudBatLgt_01's alpha (its right edge).
     // Plug, P_BatF_03 over P_BatF_02 (323232): ff732e (charging) or 23afe6 (charged) halfway to 919191,
-    // at 2 x the alpha of HudBatPlg_01 (its top half, mirrored down): clear in the plug's shape.
+    // at 2 x the alpha of HudBatPlg_01: clear in the plug's shape. The pane's texture coordinates
+    // (u 0-1.19, v 0.375-1.625, mirrored past 1) give one texel per pixel: rows 3-7 then 7-3, and
+    // columns past 15 repeat the last one (the cord).
     Pic plug = layoutTexture(hud, size, "HudBatPlg_01.bclim");
     for (int k = 0; k < 3 && shell.px && light.h >= 8 && plug.w == 16 && plug.h == 8; k++) {
         Pic bat = crop(shell, 0, 0, 32, 20);
         uint32_t c = k == 1 ? 0xFF732EFF : 0x23AFE6FF;
         for (int y = 0; y < 10 && bat.px; y++)
             for (int x = 0; x < 19; x++) {
-                int row = (int)floor((-0.125 + 1.25 * (y + 0.5) / 10) * 8), v = (2 * y + 1) * 8 / 10, o[3];
+                int row = (int)floor((-0.125 + 1.25 * (y + 0.5) / 10) * 8), v = y < 5 ? 3 + y : 12 - y, o[3];
                 row = row < 0 ? 0 : row > 7 ? 7 : row;
-                int a = 2 * CH(PX(plug, (2 * x + 1) * 8 / 19, v < 8 ? v : 15 - v), 3);
+                int a = 2 * CH(PX(plug, x < 15 ? x : 15, v), 3);
                 if (a > 255) a = 255;
                 for (int i = 0; i < 3; i++) {
                     o[i] = k == 0 ? 2 * CH(0xF57D41FF, i) * CH(PX(light, 7, row), 3) / 255
