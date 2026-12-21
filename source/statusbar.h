@@ -16,7 +16,7 @@ enum { NET_INTERNET, NET_STREETPASS, NET_LOCAL, NET_ENABLED, NET_DISABLED, NET_M
 // SB_SIGNAL0..3: Internet with 0 to 3 bars. SB_ANTENNA + mode: each mode with no bars.
 // SB_WAVE1..3: StreetPass with 1 to 3 waves. SB_LOCAL1..3: Local with 1 to 3 bars. SB_BATTERY0..3 and SB_BATGLOW..SB_BATFULL: the Bat animation's
 // frames 0 to 6 (1 orange bar, 2 to 4 blue bars; charging: orange glow and plug, taking turns; charged)
-// and 7 (1 red bar, added by gen_patches.py's red_battery_frame).
+// and the low-battery bar in red (lowbat.s sets the one bar red at levels 0-1).
 // SB_PILL + mode: the mode pill's ends and one middle column (PILL_KIT wide, see drawPill).
 enum { SB_SIGNAL0, SB_SIGNAL1, SB_SIGNAL2, SB_SIGNAL3, SB_ANTENNA, SB_PILL = SB_ANTENNA + NET_MODES,
        SB_WALK = SB_PILL + NET_MODES, SB_COIN,

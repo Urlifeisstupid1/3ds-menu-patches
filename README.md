@@ -23,7 +23,7 @@ Tweaks:
 | Clock colon | Blinks, Always on |
 | Battery % | Off, On (`35%` next to the clock; installs a status bar font with `%` added) |
 | Battery icon | Normal, 25% per bar |
-| Low battery | Orange, Red (the last bar blinks red at 5% or less; adds a red frame to the battery animation) |
+| Low battery | Orange, Red (the last bar blinks red at 5% or less) |
 
 Installing any of these also fixes the missing gap between the date and the clock (`(Sun)23:29`) that
 the battery % layout caused.

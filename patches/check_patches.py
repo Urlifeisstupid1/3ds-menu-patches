@@ -8,7 +8,7 @@ import os, sys
 EXPECT = {0x0EF3A8: "0730a0e1",   # mov r3, r7          (battery %: after the minutes text is built)
           0x0EF3EC: "380000ea",   # b 0xEF4D4          (clock: skip the minutes text when the minute is unchanged)
           0x0EF584: None,         # bl GetBatteryLevel  (battery icon; checked as any BL)
-          0x0EF5E8: "bc70c4e5",   # strb r7, [r4, #0xbc] (battery levels 0-1: frame 0)
+          0x0EF614: "880094e5",   # ldr r0, [r4, #0x88]  (battery: before its frame is set, unplugged)
           0x17CC84: "fe1001e2",   # and r1, r1, #0xfe   (clock colon: hide on odd seconds)
           0x13B41C: "d730d6e1",   # ldrsb r3, [r6, #7]  (%H hour)
           0x13B45C: "d730d6e1"}   # ldrsb r3, [r6, #7]  (%I hour)

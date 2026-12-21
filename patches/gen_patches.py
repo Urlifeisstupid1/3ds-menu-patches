@@ -59,8 +59,8 @@ CODE = [
     ("icon", "src/statusbatteryicon.s", {0xdead0000: 0x33C14C, 0xdead0001: BSS_END + 4}, [0x0EF584]),
     # The formatter's %H ("%2d") and %I ("%02d") both print the 0-23 hour; send both through hour12.
     ("hour12", "src/hour12.s", {}, [0x13B41C, 0x13B45C]),
-    # Battery levels 0-1: frame 7 of the battery animation (red) instead of 0 (orange). See red_battery_frame.
-    ("lowbat", "src/lowbat.s", {}, [0x0EF5E8]),
+    # Battery levels 0-1: the one bar's colour red instead of orange, set when the battery frame is.
+    ("lowbat", "src/lowbat.s", {}, [0x0EF614]),
 ]
 
 # Plain instruction swaps added to a tweak's .ips: (offset, new word).
@@ -147,110 +147,6 @@ def anim_keys(hud, anim, pane, tag):
     return keys, lengths
 
 
-def clan_read(b):
-    """A BCLAN's pai1 as [entry header bytes, [[tag magic, [[info header bytes, [key bytes]]]]]], plus what
-    comes before its entry table (CLAN header, pat1, pai1 header and texture names)."""
-    p = b.find(b"pai1")
-    entries, table = struct.unpack_from("<HI", b, p + 0xE)
-    out = []
-    for e in range(entries):
-        E = p + struct.unpack_from("<I", b, p + table + 4 * e)[0]
-        tags = []
-        for t in range(b[E + 20]):
-            T = E + struct.unpack_from("<I", b, E + 0x18 + 4 * t)[0]
-            infos = []
-            for g in range(b[T + 4]):
-                G = T + struct.unpack_from("<I", b, T + 8 + 4 * g)[0]
-                n, = struct.unpack_from("<H", b, G + 4); ko, = struct.unpack_from("<I", b, G + 8)
-                size = 8 if b[G + 2] == 1 else 12
-                infos.append([bytearray(b[G:G + 8]), [b[G + ko + size * k:G + ko + size * (k + 1)] for k in range(n)]])
-            tags.append([b[T:T + 4], infos])
-        out.append([b[E:E + 0x14], b[E + 0x15], tags])
-    return b[:p + table], p, out
-
-
-def clan_write(head, p, entries):
-    """Inverse of clan_read: entries, their tags, infos and keys in order, each after its offset table."""
-    out = bytearray(head) + bytes(4 * len(entries))
-    table = len(head)
-    for e, (name, material, tags) in enumerate(entries):
-        E = len(out)
-        struct.pack_into("<I", out, table + 4 * e, E - p)
-        out += name + bytes([len(tags), material, 0, 0]) + bytes(4 * len(tags))
-        for t, (magic, infos) in enumerate(tags):
-            T = len(out)
-            struct.pack_into("<I", out, E + 0x18 + 4 * t, T - E)
-            out += magic + bytes([len(infos), 0, 0, 0]) + bytes(4 * len(infos))
-            for g, (header, keys) in enumerate(infos):
-                G = len(out)
-                struct.pack_into("<I", out, T + 8 + 4 * g, G - T)
-                struct.pack_into("<H", header, 4, len(keys))
-                out += header + struct.pack("<I", 12) + b"".join(keys)
-    struct.pack_into("<HI", out, p + 0xE, len(entries), table - p)
-    struct.pack_into("<I", out, p + 4, len(out) - p)  # pai1 size
-    struct.pack_into("<I", out, 0xC, len(out))        # file size
-    return bytes(out)
-
-
-def red_battery_frame(hud):
-    """Frame 7 of the battery animation: frame 0 (one bar, blinking) in red instead of orange; the
-    lowbat tweak sets it for levels 0-1. The new animation goes at the end of the archive."""
-    o, n = darc_files(hud)["./anim/HudMenu_00_Bat.bclan"]
-    b = hud[o:o + n]
-    head, p, entries = clan_read(b)
-    assert clan_write(head, p, entries) == b, "BCLAN writer doesn't round-trip"
-    head = bytearray(head)
-    frames, = struct.unpack_from("<H", head, p + 8)
-    assert frames == 7
-    struct.pack_into("<H", head, p + 8, 8)
-    end, = struct.unpack_from("<H", head, b.find(b"pat1") + 0x16)
-    struct.pack_into("<H", head, b.find(b"pat1") + 0x16, end + 1)
-    # Frame 7 = frame 0, for every track: hold the last value flat (slope 0) up to frame 6, then reach the
-    # value at frame 0 at frame 7. No two keys share a frame: which one a player picks there is not certain
-    # (a red track keyed (7, orange), (7, red) stayed orange on a console).
-    hermite = lambda f, v: struct.pack("<fff", f, v, 0.0)
-    for _, _, tags in entries:
-        for _, infos in tags:
-            for header, keys in infos:
-                if struct.unpack_from("<f", keys[-1])[0] >= 7:
-                    continue  # not the battery's (which end by frame 6): the antenna's, NetAtn
-                if header[2] == 1:  # steps: (frame, u16 value)
-                    k0 = [k for k in keys if struct.unpack_from("<f", k)[0] <= 0] or keys[:1]
-                    if k0[-1][4:6] != keys[-1][4:6]:
-                        keys.append(struct.pack("<f", 7.0) + k0[-1][4:])
-                else:               # hermite: (frame, value, slope)
-                    f, last = struct.unpack_from("<ff", keys[-1])
-                    k0 = [k for k in keys if struct.unpack_from("<f", k)[0] <= 0] or keys[:1]
-                    first, = struct.unpack_from("<f", k0[-1], 4)
-                    if first != last:
-                        # a flat copy of the last key first, so its own slope can't bend the frames after it
-                        keys += [hermite(f, last)] + ([hermite(6.0, last)] if f < 6 else []) + [hermite(7.0, first)]
-    # New: P_BatF_00's konst 5 (the low colour, orange) turns red at frame 7. e8463c, not a purer red: the bar
-    # is 2 x colour x a light texture, and a channel that clips everywhere loses the texture's stripes.
-    clmc = [t for e in entries if e[0][:10] == b"P_BatF_00\0" for t in e[2] if t[0] == b"CLMC"][0][1]
-    alpha = [i for i in clmc if i[0][1] == 27][0]
-    for target, orange, red in ((24, 0xF5, 0xE8), (25, 0x7D, 0x46), (26, 0x41, 0x3C)):
-        header = bytearray(alpha[0]); header[1] = target
-        clmc.append([header, [hermite(0.0, orange), hermite(6.0, orange), hermite(7.0, red)]])
-    new = clan_write(bytes(head), p, entries)
-    grow = (len(new) - n + 0x7F) & ~0x7F  # files after it move down, keeping their alignment
-    out = bytearray(hud[:o]) + new + bytes(n + grow - len(new)) + hud[o + n:]
-    struct.pack_into("<I", out, 0xC, len(out))       # DARC file size
-    table, = struct.unpack_from("<I", out, 0x10)
-    for k in range(struct.unpack_from("<I", out, table + 8)[0]):
-        word, at, size = struct.unpack_from("<III", out, table + 12 * k)
-        if word >> 24:
-            continue  # a folder
-        if at == o:
-            struct.pack_into("<I", out, table + 12 * k + 8, len(new))
-        elif at > o:
-            struct.pack_into("<I", out, table + 12 * k + 4, at + grow)
-    files, old = darc_files(out), darc_files(hud)
-    assert files["./anim/HudMenu_00_Bat.bclan"] == (o, len(new))
-    assert all(out[a:a + m] == hud[old[f][0]:old[f][0] + m] for f, (a, m) in files.items() if not f.endswith("_Bat.bclan"))
-    return bytes(out)
-
-
 def write_pat(name, base, changed):
     """Store the bytes where changed differs from base as a patch list."""
     out, i = bytearray(), 0
@@ -313,7 +209,6 @@ def build_hud(romfs):
     for name, dx in (("T_TimeL_00", 2), ("T_TimeC_00", 2), ("T_TimeR_00", 2), ("T_Date_00", -3)):
         x, = struct.unpack_from("<f", hud, panes[name] + 0x24)
         struct.pack_into("<f", hud, panes[name] + 0x24, x + dx)
-    hud = bytearray(red_battery_frame(bytes(hud)))  # only shown with the lowbat tweak
     open(f"{OUT}/hud.dif", "wb").write(diff_make(original, hud))
     build_hud_options(bytes(hud))
     original = open(os.path.join(romfs, "font", "Hud_JP.bcfnt"), "rb").read()
