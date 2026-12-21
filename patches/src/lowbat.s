@@ -2,14 +2,34 @@
 .create "lowbat.bin", 0
 
 ; Low battery in red. Hooked over "ldr r0, [r4, #0x88]" at 0xEF614, where the HOME Menu sets the battery
-; animation's frame when not on the charger. Levels 0-1 (the blinking one bar, [r4+0xBB] set) get P_BatF_00's
-; konst colour 5 (the low colour) in red, every other level the HOME Menu's own orange back. The colour is
+; animation's frame when not on the charger. The one bar gets P_BatF_00's
+; konst colour 5 (the low colour) in red at 5% or less (the MCU's reading, as the % shows it, so the same with
+; either battery icon setting; the HOME Menu's levels 0-1 when there is no reading), else orange back. The colour is
 ; set the way the HOME Menu's animations set it: FindPane, the pane's material 0, SetColorElement. (A red
 ; frame added to the animation stayed orange on a console.)
+
+.macro load, reg, func
+    ldr reg, [pc, #func-.-8]
+.endmacro
+.macro _svc, num
+    .word 0xEF000000 + num
+.endmacro
 
 .arm
 _start:
     push {r0-r7, r12, lr}
+    cmp r5, 1                    ; forced update (after suspend/sleep): read now
+    moveq r0, 0
+    movne r0, 30                 ; otherwise every 30 calls (once a second)
+    load r7, BatteryCachePtr
+    bl getBatteryLevel
+    ldrb r6, [r4, #0xbb]         ; no reading: the HOME Menu's levels 0-1 (the blinking bar)
+    cmp r0, 0
+    beq gotlow
+    cmp r0, 5
+    movls r6, 1                  ; 1-5%
+    movhi r6, 0
+gotlow:
     ldr r0, [r4, #0x70]          ; the battery's layout
     add r1, pc, #Name-.-8
     ldr r2, =0x229600            ; FindPane(layout, name)
@@ -22,8 +42,7 @@ _start:
     blx r2
     movs r5, r0
     beq done
-    ldrb r0, [r4, #0xbb]
-    cmp r0, #0
+    cmp r6, #0
     addne r7, pc, #Red-.-8
     addeq r7, pc, #Orange-.-8
     mov r6, #0
@@ -46,5 +65,10 @@ Orange: .byte 0xF5, 0x7D, 0x41, 0
 Name:   .asciiz "P_BatF_00"
 .align 4
 .pool
+
+.include "src/getbatterylevel.s", 0
+
+.align 4
+    BatteryCachePtr         : .word 0xdead0001 ; free addr in data section
 
 .close

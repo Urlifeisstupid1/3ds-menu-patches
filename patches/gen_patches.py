@@ -52,7 +52,7 @@ def assemble(source, substitutions={}):
 
 # --- code tweaks: (name, source, substitutions, hooks). Each gets its own slot in the free space. ---
 CODE = [
-    # 0xdead0001: a word for each tweak's cached battery reading, in 8 bytes added to the end of .bss (see
+    # 0xdead0001: a word for each tweak's cached battery reading, in 12 bytes added to the end of .bss (see
     # build_code), which nothing in the HOME Menu knows of. Words inside its own .bss (0x3412D9, then 0x341380)
     # were overwritten by the HOME Menu: "Error", then "100%" while an app was suspended.
     ("percent", "src/statusbattery.s", {0xdead0000: 0x33C14C, 0xdead0001: BSS_END}, [0x0EF3A8]),
@@ -60,7 +60,7 @@ CODE = [
     # The formatter's %H ("%2d") and %I ("%02d") both print the 0-23 hour; send both through hour12.
     ("hour12", "src/hour12.s", {}, [0x13B41C, 0x13B45C]),
     # Battery levels 0-1: the one bar's colour red instead of orange, set when the battery frame is.
-    ("lowbat", "src/lowbat.s", {}, [0x0EF614]),
+    ("lowbat", "src/lowbat.s", {0xdead0000: 0x33C14C, 0xdead0001: BSS_END + 8}, [0x0EF614]),
 ]
 
 # Plain instruction swaps added to a tweak's .ips: (offset, new word).
@@ -94,7 +94,7 @@ def build_code():
     struct.pack_into("<I", exh, 0x18, slot)  # .text size covers every slot
     data, size, bss = struct.unpack_from("<I", exh, 0x30)[0], struct.unpack_from("<I", exh, 0x38)[0], struct.unpack_from("<I", exh, 0x3C)[0]
     assert data + size + bss == BSS_END, hex(data + size + bss)
-    struct.pack_into("<I", exh, 0x3C, bss + 8)  # the two cached battery readings
+    struct.pack_into("<I", exh, 0x3C, bss + 12)  # the three cached battery readings
     open(f"{OUT}/exheader.bin", "wb").write(exh)
 
 

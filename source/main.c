@@ -765,7 +765,9 @@ static void drawStatusBar(void)
     if (live.adapter)
         hudImage(!live.charging ? SB_BATFULL : odd ? SB_BATGLOW : SB_BATPLUG, 368, 0);
     else if (level > 1 || !odd)
-        hudImage(level <= 1 && values[OPT_LOWBAT] ? SB_BATRED : SB_BATTERY0 + (level > 2 ? level - 2 : 0), 368, 0);
+        // Low battery red: 5% or less as the % reads it (lowbat.s), or levels 0-1 when there is no reading.
+        hudImage(level <= 2 && values[OPT_LOWBAT] && (live.percent > 0 ? live.percent <= 5 : level <= 1)
+                 ? SB_BATRED : SB_BATTERY0 + (level > 2 ? level - 2 : 0), 368, 0);
 }
 
 // --- Screens ---------------------------------------------------------------------------------------
