@@ -322,7 +322,8 @@ static void buildIcons(StatusSprites *s, const uint8_t *hud, size_t size)
         s->icon[k < 4 ? SB_BATTERY0 + k : SB_BATRED] = bat;  // at (368, 0)
     }
     // Charging, frames 4-6. Glow, P_BatF_01: f57d41, 2 x colour x HudBatLgt_01's alpha (its right edge).
-    // Plug, P_BatF_03 over P_BatF_02 (323232): ff732e (charging) or 23afe6 (charged) halfway to 919191,
+    // Plug, P_BatF_03 over P_BatF_02 (323232): ff732e (charging) or 23afe6 (charged), a quarter of the way
+    // to 919191 (measured on a console screenshot: d87944 away from the plug's edges),
     // at 2 x the alpha of HudBatPlg_01: clear in the plug's shape. The pane's texture coordinates
     // (u 0-1.19, v 0.375-1.625, mirrored past 1) give one texel per pixel: rows 3-7 then 7-3, and
     // columns past 15 repeat the last one (the cord).
@@ -338,7 +339,7 @@ static void buildIcons(StatusSprites *s, const uint8_t *hud, size_t size)
                 if (a > 255) a = 255;
                 for (int i = 0; i < 3; i++) {
                     o[i] = k == 0 ? 2 * CH(0xF57D41FF, i) * CH(PX(light, 7, row), 3) / 255
-                                  : (0x32 * (255 - a) + (CH(c, i) + 0x91) / 2 * a) / 255;
+                                  : (0x32 * (255 - a) + (3 * CH(c, i) + 0x91) / 4 * a) / 255;
                     if (o[i] > 255) o[i] = 255;
                 }
                 blend(bat, 8 + x, 5 + y, RGBA32(o[0], o[1], o[2], 255), 255);
