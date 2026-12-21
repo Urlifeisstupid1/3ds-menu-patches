@@ -85,7 +85,7 @@ Settings are kept in `sd:/3ds/menu-tweaks.cfg`.
 
 Needs [armips](https://github.com/Kingcom/armips) on PATH, Python 3, and devkitARM (with citro2d)
 (or Docker with the `devkitpro/devkitarm` image). The CIA also needs
-[makerom](https://github.com/3DSGuy/Project_CTR) and [bannertool](https://github.com/diasurgical/bannertool) on PATH.
+[makerom](https://github.com/3DSGuy/Project_CTR) and [bannertool](https://github.com/diasurgical/bannertool) on PATH, and Python 3 (`meta/setver.py` writes the version into the CIA).
 
     python3 patches/gen_patches.py <romfs dir>         # regenerate romfs/ from the romfs of your own
                                                        #   HOME Menu dump (EU 11.17)

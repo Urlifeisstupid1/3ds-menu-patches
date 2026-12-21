@@ -209,12 +209,12 @@ $(TARGET).cia: $(TARGET).elf meta/app.rsf meta/icon.png meta/banner.cgfx meta/ba
 	bannertool makebanner -ci meta/banner.cgfx -a meta/banner.wav -o $(BUILD)/banner.bnr
 	bannertool makesmdh -s "$(APP_TITLE)" -l "$(APP_DESCRIPTION)" -p "$(APP_AUTHOR)" -i meta/icon.png -o $(BUILD)/icon.icn
 	makerom -f cia -o $@ -elf $< -rsf meta/app.rsf -target t \
-		-major $(VERSION_MAJOR) -minor $(VERSION_MINOR) -micro $(VERSION_MICRO) \
 		-icon $(BUILD)/icon.icn -banner $(BUILD)/banner.bnr \
 		-DAPP_TITLE="$(APP_TITLE)" -DAPP_PRODUCT_CODE="$(CIA_PRODUCT)" -DAPP_UNIQUE_ID="$(CIA_UNIQUE_ID)" \
 		-DAPP_ROMFS="$(ROMFS)" -DAPP_CATEGORY=Application -DAPP_USE_ON_SD=true -DAPP_ENCRYPTED=false \
 		-DAPP_MEMORY_TYPE=Application -DAPP_SYSTEM_MODE=64MB -DAPP_SYSTEM_MODE_EXT=Legacy \
-		-DAPP_CPU_SPEED=268MHz -DAPP_ENABLE_L2_CACHE=false -DAPP_VERSION_MAJOR=0
+		-DAPP_CPU_SPEED=268MHz -DAPP_ENABLE_L2_CACHE=false -DAPP_VERSION_MAJOR=$(VERSION_MAJOR)
+	python3 meta/setver.py $@ $(VERSION_MAJOR) $(VERSION_MINOR) $(VERSION_MICRO)
 
 #---------------------------------------------------------------------------------
 else
