@@ -15,11 +15,12 @@ enum { NET_INTERNET, NET_STREETPASS, NET_LOCAL, NET_ENABLED, NET_DISABLED, NET_M
 
 // SB_SIGNAL0..3: Internet with 0 to 3 bars. SB_ANTENNA + mode: each mode with no bars.
 // SB_WAVE1..3: StreetPass with 1 to 3 waves. SB_LOCAL1..3: Local with 1 to 3 bars. SB_BATTERY0..3 and SB_BATGLOW..SB_BATFULL: the Bat animation's
-// frames 0 to 6 (1 orange bar, 2 to 4 blue bars; charging: orange glow and plug, taking turns; charged).
+// frames 0 to 6 (1 orange bar, 2 to 4 blue bars; charging: orange glow and plug, taking turns; charged)
+// and 7 (1 red bar, added by gen_patches.py's red_battery_frame).
 // SB_PILL + mode: the mode pill's ends and one middle column (PILL_KIT wide, see drawPill).
 enum { SB_SIGNAL0, SB_SIGNAL1, SB_SIGNAL2, SB_SIGNAL3, SB_ANTENNA, SB_PILL = SB_ANTENNA + NET_MODES,
        SB_WALK = SB_PILL + NET_MODES, SB_COIN,
-       SB_BATTERY0, SB_BATTERY1, SB_BATTERY2, SB_BATTERY3, SB_BATGLOW, SB_BATPLUG, SB_BATFULL, SB_WAVE1, SB_WAVE2, SB_WAVE3, SB_LOCAL1, SB_LOCAL2, SB_LOCAL3, SB_ICONS };
+       SB_BATTERY0, SB_BATTERY1, SB_BATTERY2, SB_BATTERY3, SB_BATGLOW, SB_BATPLUG, SB_BATFULL, SB_BATRED, SB_WAVE1, SB_WAVE2, SB_WAVE3, SB_LOCAL1, SB_LOCAL2, SB_LOCAL3, SB_ICONS };
 enum { PILL_END = 9, PILL_KIT = 2 * PILL_END + 1 };
 
 typedef struct { uint16_t code; Pic pic; int left, advance; } HudGlyph;  // drawn at pen + left; pen moves by advance
@@ -303,14 +304,14 @@ static void buildIcons(StatusSprites *s, const uint8_t *hud, size_t size)
         shell.px[i] = RGBA32(c, c, c, CH(shell.px[i], 3));
     }
     static const int lit[4] = { 5, 10, 14, 19 };  // round(19 * n / 4), lit from the right
-    for (int k = 0; k < 4 && shell.px && cells.w >= 16 && cells.h >= 8 && light.w >= 8 && light.h >= 8; k++) {
+    for (int k = 0; k < 5 && shell.px && cells.w >= 16 && cells.h >= 8 && light.w >= 8 && light.h >= 8; k++) {
         Pic bat = crop(shell, 0, 0, 32, 20);
-        uint32_t on = k == 0 ? RGBA32(0xF5, 0x7D, 0x41, 255) : RGBA32(0x23, 0xAA, 0xE6, 255);
+        uint32_t on = k == 0 ? RGBA32(0xF5, 0x7D, 0x41, 255) : k == 4 ? RGBA32(0xE6, 0x28, 0x28, 255) : RGBA32(0x23, 0xAA, 0xE6, 255);
         for (int y = 0; y < 10 && bat.px; y++) {
             int row = (int)floor((-0.125 + 1.25 * (y + 0.5) / 10) * 8);  // P_BatF_00's second texture coordinates
             row = row < 0 ? 0 : row > 7 ? 7 : row;
             for (int x = 0; x < 19; x++) {
-                bool isLit = x >= 19 - lit[k], bar = CH(PX(cells, x % 16, y * 8 / 10), 3);
+                bool isLit = x >= 19 - lit[k % 4], bar = CH(PX(cells, x % 16, y * 8 / 10), 3);
                 if (!isLit && !bar) continue;  // clear: the frame's white shows
                 uint32_t col = isLit ? on : RGBA32(0x91, 0x91, 0x91, 255);
                 int g = bar ? CH(PX(light, isLit ? 7 : 0, row), 3) : 0x80, c[3];
@@ -318,7 +319,7 @@ static void buildIcons(StatusSprites *s, const uint8_t *hud, size_t size)
                 blend(bat, 8 + x, 5 + y, RGBA32(c[0], c[1], c[2], 255), isLit ? 255 : 128);
             }
         }
-        s->icon[SB_BATTERY0 + k] = bat;  // at (368, 0)
+        s->icon[k < 4 ? SB_BATTERY0 + k : SB_BATRED] = bat;  // at (368, 0)
     }
     // Charging, frames 4-6. Glow, P_BatF_01: f57d41, 2 x colour x HudBatLgt_01's alpha (its right edge).
     // Plug, P_BatF_03 over P_BatF_02 (323232): ff732e (charging) or 23afe6 (charged) halfway to 919191,

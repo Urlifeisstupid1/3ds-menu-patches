@@ -25,6 +25,7 @@ static const Lang english = {
         [OPT_COLON]     = "Clock colon",
         [OPT_PERCENT]   = "Battery %",
         [OPT_ICON]      = "Battery icon",
+        [OPT_LOWBAT]    = "Low battery",
     },
     {
         [OPT_WALKCOIN]  = { "Alternate", "Steps only", "Coins only", "Hidden" },
@@ -35,6 +36,7 @@ static const Lang english = {
         [OPT_COLON]     = { "Blinks", "Always on" },
         [OPT_PERCENT]   = { "Off", "On" },
         [OPT_ICON]      = { "Normal", "25% per bar" },
+        [OPT_LOWBAT]    = { "Orange", "Red" },
     },
     {
         [OPT_WALKCOIN]  = "Which counter to show: steps, Play Coins or both in turn.",
@@ -45,6 +47,7 @@ static const Lang english = {
         [OPT_COLON]     = "Stop the colon between hours and minutes blinking.",
         [OPT_PERCENT]   = "The battery level next to the clock.",
         [OPT_ICON]      = "Each bar of the battery icon stands for 25%.",
+        [OPT_LOWBAT]    = "When the battery is almost empty (5% or less), its last bar blinks red instead of orange.",
     },
     "Status bar", "Option", "Setting", "Quit", "Save & restart",
     "Not saved yet.", "Saving...", "Saved. Restarting...", "Saved. Restart the 3DS to apply.",
@@ -72,6 +75,7 @@ static const Lang french = {
         [OPT_COLON]     = "Deux-points",
         [OPT_PERCENT]   = "Batterie %",
         [OPT_ICON]      = "Icône batterie",
+        [OPT_LOWBAT]    = "Batterie faible",
     },
     {
         [OPT_WALKCOIN]  = { "Alterner", "Pas seuls", "Pièces seules", "Masqués" },
@@ -82,6 +86,7 @@ static const Lang french = {
         [OPT_COLON]     = { "Clignote", "Toujours affiché" },
         [OPT_PERCENT]   = { "Non", "Oui" },
         [OPT_ICON]      = { "Normale", "25 % par barre" },
+        [OPT_LOWBAT]    = { "Orange", "Rouge" },
     },
     {
         [OPT_WALKCOIN]  = "Quel compteur afficher : pas, pièces de jeu ou les deux à tour de rôle.",
@@ -92,6 +97,7 @@ static const Lang french = {
         [OPT_COLON]     = "Empêche le deux-points entre les heures et les minutes de clignoter.",
         [OPT_PERCENT]   = "Le niveau de batterie à côté de l'heure.",
         [OPT_ICON]      = "Chaque barre de l'icône de batterie vaut 25 %.",
+        [OPT_LOWBAT]    = "Quand la batterie est presque vide (5 % ou moins), sa dernière barre clignote en rouge au lieu d'orange.",
     },
     "Barre d'état", "Option", "Réglage", "Quitter", "Sauver et redémarrer",
     "Pas encore enregistré.", "Enregistrement...", "Enregistré. Redémarrage...", "Enregistré. Redémarrez la 3DS.",
@@ -119,6 +125,7 @@ static const Lang german = {
         [OPT_COLON]     = "Doppelpunkt",
         [OPT_PERCENT]   = "Akku %",
         [OPT_ICON]      = "Akku-Symbol",
+        [OPT_LOWBAT]    = "Akku fast leer",
     },
     {
         [OPT_WALKCOIN]  = { "Abwechselnd", "Nur Schritte", "Nur Münzen", "Ausgeblendet" },
@@ -129,6 +136,7 @@ static const Lang german = {
         [OPT_COLON]     = { "Blinkt", "Immer an" },
         [OPT_PERCENT]   = { "Aus", "An" },
         [OPT_ICON]      = { "Normal", "25 % pro Balken" },
+        [OPT_LOWBAT]    = { "Orange", "Rot" },
     },
     {
         [OPT_WALKCOIN]  = "Welcher Zähler angezeigt wird: Schritte, Spielmünzen oder beide im Wechsel.",
@@ -139,6 +147,7 @@ static const Lang german = {
         [OPT_COLON]     = "Der Doppelpunkt zwischen Stunden und Minuten blinkt nicht mehr.",
         [OPT_PERCENT]   = "Der Akkustand neben der Uhrzeit.",
         [OPT_ICON]      = "Jeder Balken des Akku-Symbols steht für 25 %.",
+        [OPT_LOWBAT]    = "Ist der Akku fast leer (5 % oder weniger), blinkt sein letzter Balken rot statt orange.",
     },
     "Statusleiste", "Option", "Einstellung", "Beenden", "Speichern & Neustart",
     "Noch nicht gespeichert.", "Speichern...", "Gespeichert. Neustart...", "Gespeichert. 3DS neu starten.",
@@ -166,6 +175,7 @@ static const Lang italian = {
         [OPT_COLON]     = "Due punti",
         [OPT_PERCENT]   = "Batteria %",
         [OPT_ICON]      = "Icona batteria",
+        [OPT_LOWBAT]    = "Batteria scarica",
     },
     {
         [OPT_WALKCOIN]  = { "Alternati", "Solo passi", "Solo monete", "Nascosti" },
@@ -176,6 +186,7 @@ static const Lang italian = {
         [OPT_COLON]     = { "Lampeggiano", "Sempre visibili" },
         [OPT_PERCENT]   = { "No", "Sì" },
         [OPT_ICON]      = { "Normale", "25% per tacca" },
+        [OPT_LOWBAT]    = { "Arancione", "Rosso" },
     },
     {
         [OPT_WALKCOIN]  = "Quale contatore mostrare: passi, monete di gioco o entrambi a turno.",
@@ -186,6 +197,7 @@ static const Lang italian = {
         [OPT_COLON]     = "Impedisce ai due punti tra ore e minuti di lampeggiare.",
         [OPT_PERCENT]   = "Il livello della batteria accanto all'ora.",
         [OPT_ICON]      = "Ogni tacca dell'icona della batteria vale il 25%.",
+        [OPT_LOWBAT]    = "Quando la batteria è quasi scarica (5% o meno), l'ultima tacca lampeggia in rosso invece che in arancione.",
     },
     "Barra di stato", "Opzione", "Impostazione", "Esci", "Salva e riavvia",
     "Non ancora salvato.", "Salvataggio...", "Salvato. Riavvio...", "Salvato. Riavvia il 3DS.",
@@ -213,6 +225,7 @@ static const Lang spanish = {
         [OPT_COLON]     = "Dos puntos",
         [OPT_PERCENT]   = "Batería %",
         [OPT_ICON]      = "Icono de batería",
+        [OPT_LOWBAT]    = "Batería baja",
     },
     {
         [OPT_WALKCOIN]  = { "Alternar", "Solo pasos", "Solo monedas", "Oculto" },
@@ -223,6 +236,7 @@ static const Lang spanish = {
         [OPT_COLON]     = { "Parpadean", "Siempre visibles" },
         [OPT_PERCENT]   = { "No", "Sí" },
         [OPT_ICON]      = { "Normal", "25% por barra" },
+        [OPT_LOWBAT]    = { "Naranja", "Rojo" },
     },
     {
         [OPT_WALKCOIN]  = "Qué contador mostrar: pasos, monedas de juego o ambos por turnos.",
@@ -233,6 +247,7 @@ static const Lang spanish = {
         [OPT_COLON]     = "Evita que parpadeen los dos puntos entre horas y minutos.",
         [OPT_PERCENT]   = "El nivel de batería junto al reloj.",
         [OPT_ICON]      = "Cada barra del icono de batería vale un 25%.",
+        [OPT_LOWBAT]    = "Cuando la batería está casi agotada (5 % o menos), su última barra parpadea en rojo en vez de naranja.",
     },
     "Barra de estado", "Opción", "Ajuste", "Salir", "Guardar y reiniciar",
     "Sin guardar.", "Guardando...", "Guardado. Reiniciando...", "Guardado. Reinicia la 3DS.",
@@ -260,6 +275,7 @@ static const Lang dutch = {
         [OPT_COLON]     = "Dubbele punt",
         [OPT_PERCENT]   = "Batterij %",
         [OPT_ICON]      = "Batterij-icoon",
+        [OPT_LOWBAT]    = "Batterij bijna leeg",
     },
     {
         [OPT_WALKCOIN]  = { "Afwisselend", "Alleen stappen", "Alleen munten", "Verborgen" },
@@ -270,6 +286,7 @@ static const Lang dutch = {
         [OPT_COLON]     = { "Knippert", "Altijd aan" },
         [OPT_PERCENT]   = { "Uit", "Aan" },
         [OPT_ICON]      = { "Normaal", "25% per balkje" },
+        [OPT_LOWBAT]    = { "Oranje", "Rood" },
     },
     {
         [OPT_WALKCOIN]  = "Welke teller getoond wordt: stappen, speelmunten of beide om de beurt.",
@@ -280,6 +297,7 @@ static const Lang dutch = {
         [OPT_COLON]     = "Laat de dubbele punt tussen uren en minuten niet meer knipperen.",
         [OPT_PERCENT]   = "Het batterijniveau naast de klok.",
         [OPT_ICON]      = "Elk balkje van het batterij-icoon staat voor 25%.",
+        [OPT_LOWBAT]    = "Als de batterij bijna leeg is (5% of minder), knippert het laatste streepje rood in plaats van oranje.",
     },
     "Statusbalk", "Optie", "Instelling", "Stoppen", "Opslaan & herstarten",
     "Nog niet opgeslagen.", "Opslaan...", "Opgeslagen. Herstarten...", "Opgeslagen. Herstart de 3DS.",
@@ -307,6 +325,7 @@ static const Lang portuguese = {
         [OPT_COLON]     = "Dois pontos",
         [OPT_PERCENT]   = "Bateria %",
         [OPT_ICON]      = "Ícone da bateria",
+        [OPT_LOWBAT]    = "Bateria fraca",
     },
     {
         [OPT_WALKCOIN]  = { "Alternar", "Só passos", "Só moedas", "Oculto" },
@@ -317,6 +336,7 @@ static const Lang portuguese = {
         [OPT_COLON]     = { "Piscam", "Sempre visíveis" },
         [OPT_PERCENT]   = { "Não", "Sim" },
         [OPT_ICON]      = { "Normal", "25% por barra" },
+        [OPT_LOWBAT]    = { "Laranja", "Vermelho" },
     },
     {
         [OPT_WALKCOIN]  = "Que contador mostrar: passos, moedas de jogo ou ambos à vez.",
@@ -327,6 +347,7 @@ static const Lang portuguese = {
         [OPT_COLON]     = "Impede os dois pontos entre horas e minutos de piscar.",
         [OPT_PERCENT]   = "O nível da bateria ao lado do relógio.",
         [OPT_ICON]      = "Cada barra do ícone da bateria vale 25%.",
+        [OPT_LOWBAT]    = "Quando a bateria está quase vazia (5% ou menos), a última barra pisca a vermelho em vez de laranja.",
     },
     "Barra de estado", "Opção", "Definição", "Sair", "Guardar e reiniciar",
     "Ainda não guardado.", "A guardar...", "Guardado. A reiniciar...", "Guardado. Reinicia a 3DS.",
@@ -354,6 +375,7 @@ static const Lang russian = {
         [OPT_COLON]     = "Двоеточие",
         [OPT_PERCENT]   = "Заряд %",
         [OPT_ICON]      = "Значок батареи",
+        [OPT_LOWBAT]    = "Низкий заряд",
     },
     {
         [OPT_WALKCOIN]  = { "По очереди", "Только шаги", "Только монеты", "Скрыто" },
@@ -364,6 +386,7 @@ static const Lang russian = {
         [OPT_COLON]     = { "Мигает", "Всегда видно" },
         [OPT_PERCENT]   = { "Выкл.", "Вкл." },
         [OPT_ICON]      = { "Обычный", "25% на деление" },
+        [OPT_LOWBAT]    = { "Оранжевый", "Красный" },
     },
     {
         [OPT_WALKCOIN]  = "Какой счётчик показывать: шаги, игровые монеты или оба по очереди.",
@@ -374,6 +397,7 @@ static const Lang russian = {
         [OPT_COLON]     = "Двоеточие между часами и минутами перестаёт мигать.",
         [OPT_PERCENT]   = "Уровень заряда рядом с часами.",
         [OPT_ICON]      = "Каждое деление значка батареи равно 25%.",
+        [OPT_LOWBAT]    = "Когда батарея почти разряжена (5% или меньше), последнее деление мигает красным, а не оранжевым.",
     },
     "Строка состояния", "Параметр", "Значение", "Выход", "Сохранить и перезапустить",
     "Не сохранено.", "Сохранение...", "Сохранено. Перезапуск...", "Сохранено. Перезапустите 3DS.",

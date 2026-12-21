@@ -18,11 +18,12 @@
 #define CFG_PATH  "sdmc:/3ds/menu-tweaks.cfg"
 
 // Listed left to right as they appear on the status bar.
-enum { OPT_WALKCOIN, OPT_SPEED, OPT_DATE, OPT_CLOCK, OPT_ZERO, OPT_COLON, OPT_PERCENT, OPT_ICON, NUM_OPTIONS };
+enum { OPT_WALKCOIN, OPT_SPEED, OPT_DATE, OPT_CLOCK, OPT_ZERO, OPT_COLON, OPT_PERCENT, OPT_ICON, OPT_LOWBAT, NUM_OPTIONS };
 
 // How many settings each option has. Their names, in each language, are in lang.h.
 static const int counts[NUM_OPTIONS] = { [OPT_WALKCOIN] = 4, [OPT_SPEED] = 3, [OPT_DATE] = 4, [OPT_CLOCK] = 3,
-                                         [OPT_ZERO] = 3, [OPT_COLON] = 2, [OPT_PERCENT] = 2, [OPT_ICON] = 2 };
+                                         [OPT_ZERO] = 3, [OPT_COLON] = 2, [OPT_PERCENT] = 2, [OPT_ICON] = 2,
+                                         [OPT_LOWBAT] = 2 };
 
 static int values[NUM_OPTIONS];
 
@@ -39,17 +40,17 @@ static void loadConfig(void)
     if (!f) return;
     char line[128] = "";
     if (fgets(line, sizeof line, f)) {
-        // v3 saves in this order; v2 used the order below (and before "Clock colon" existed, had one value fewer).
-        static const int v2[NUM_OPTIONS] = { OPT_PERCENT, OPT_ICON, OPT_CLOCK, OPT_ZERO, OPT_DATE, OPT_WALKCOIN, OPT_SPEED,
-                                             OPT_COLON };
+        // v3 saves in this order (before "Low battery" existed, with one value fewer); v2 used the order
+        // below (and before "Clock colon" existed, had one value fewer still).
+        static const int v2[8] = { OPT_PERCENT, OPT_ICON, OPT_CLOCK, OPT_ZERO, OPT_DATE, OPT_WALKCOIN, OPT_SPEED, OPT_COLON };
         int v[NUM_OPTIONS] = { 0 }, mask, old = 0;
-        int n = sscanf(line, "v3 %d %d %d %d %d %d %d %d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7]);
-        if (n < NUM_OPTIONS) {
+        int n = sscanf(line, "v3 %d %d %d %d %d %d %d %d %d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7], &v[8]);
+        if (n < 8) {
             old = 1;
             n = sscanf(line, "v2 %d %d %d %d %d %d %d %d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7]);
         }
-        if (n >= NUM_OPTIONS - old) {
-            for (int i = 0; i < NUM_OPTIONS; i++) {
+        if (n >= (old ? 7 : 8)) {
+            for (int i = 0; i < (old ? 8 : NUM_OPTIONS); i++) {
                 int o = old ? v2[i] : i;
                 values[o] = v[i] >= 0 && v[i] < counts[o] ? v[i] : 0;
             }
@@ -200,6 +201,7 @@ static bool installCode(void)
     int n = 0;
     if (values[OPT_PERCENT]) parts[n++] = "romfs:/code/percent.ips";
     if (values[OPT_ICON])    parts[n++] = "romfs:/code/icon.ips";
+    if (values[OPT_LOWBAT])  parts[n++] = "romfs:/code/lowbat.ips";
     if (values[OPT_CLOCK])   parts[n++] = "romfs:/code/hour12.ips";
     if (values[OPT_COLON])   parts[n++] = "romfs:/code/colon.ips";
     if (!n) return true;
@@ -280,7 +282,7 @@ static bool install(void)
     // Only our own files are removed; anything else in the folder is left alone.
     remove(ROMFS_DIR "/hud_LZ.bin");
     remove(ROMFS_DIR "/font/Hud_JP.bcfnt");
-    bool romfs = values[OPT_PERCENT] || values[OPT_CLOCK] == 2 || values[OPT_ZERO] || values[OPT_DATE] || values[OPT_WALKCOIN] || values[OPT_SPEED];
+    bool romfs = values[OPT_PERCENT] || values[OPT_LOWBAT] || values[OPT_CLOCK] == 2 || values[OPT_ZERO] || values[OPT_DATE] || values[OPT_WALKCOIN] || values[OPT_SPEED];
     if (romfs) {
         mkdir(ROMFS_DIR, 0777);
         mkdir(ROMFS_DIR "/font", 0777);
@@ -763,7 +765,7 @@ static void drawStatusBar(void)
     if (live.adapter)
         hudImage(!live.charging ? SB_BATFULL : odd ? SB_BATGLOW : SB_BATPLUG, 368, 0);
     else if (level > 1 || !odd)
-        hudImage(SB_BATTERY0 + (level > 2 ? level - 2 : 0), 368, 0);
+        hudImage(level <= 1 && values[OPT_LOWBAT] ? SB_BATRED : SB_BATTERY0 + (level > 2 ? level - 2 : 0), 368, 0);
 }
 
 // --- Screens ---------------------------------------------------------------------------------------
