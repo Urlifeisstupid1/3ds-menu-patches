@@ -306,7 +306,7 @@ static void buildIcons(StatusSprites *s, const uint8_t *hud, size_t size)
     static const int lit[4] = { 5, 10, 14, 19 };  // round(19 * n / 4), lit from the right
     for (int k = 0; k < 5 && shell.px && cells.w >= 16 && cells.h >= 8 && light.w >= 8 && light.h >= 8; k++) {
         Pic bat = crop(shell, 0, 0, 32, 20);
-        uint32_t on = k == 0 ? RGBA32(0xF5, 0x7D, 0x41, 255) : k == 4 ? RGBA32(0xE6, 0x28, 0x28, 255) : RGBA32(0x23, 0xAA, 0xE6, 255);
+        uint32_t on = k == 0 ? RGBA32(0xF5, 0x7D, 0x41, 255) : k == 4 ? RGBA32(0xE8, 0x46, 0x3C, 255) : RGBA32(0x23, 0xAA, 0xE6, 255);
         for (int y = 0; y < 10 && bat.px; y++) {
             int row = (int)floor((-0.125 + 1.25 * (y + 0.5) / 10) * 8);  // P_BatF_00's second texture coordinates
             row = row < 0 ? 0 : row > 7 ? 7 : row;

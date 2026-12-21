@@ -205,14 +205,15 @@ def red_battery_frame(hud):
     struct.pack_into("<H", head, p + 8, 8)
     end, = struct.unpack_from("<H", head, b.find(b"pat1") + 0x16)
     struct.pack_into("<H", head, b.find(b"pat1") + 0x16, end + 1)
-    # Frame 7 = frame 0, for every track: hold the last value flat (slope 0) up to frame 7, then jump to the
-    # value at frame 0. Two keys on one frame: the later one counts, as this file's own steps rely on.
+    # Frame 7 = frame 0, for every track: hold the last value flat (slope 0) up to frame 6, then reach the
+    # value at frame 0 at frame 7. No two keys share a frame: which one a player picks there is not certain
+    # (a red track keyed (7, orange), (7, red) stayed orange on a console).
     hermite = lambda f, v: struct.pack("<fff", f, v, 0.0)
     for _, _, tags in entries:
         for _, infos in tags:
             for header, keys in infos:
-                if struct.unpack_from("<f", keys[-1])[0] > 7:
-                    continue  # not the battery's: runs past frame 7 (the antenna's, NetAtn)
+                if struct.unpack_from("<f", keys[-1])[0] >= 7:
+                    continue  # not the battery's (which end by frame 6): the antenna's, NetAtn
                 if header[2] == 1:  # steps: (frame, u16 value)
                     k0 = [k for k in keys if struct.unpack_from("<f", k)[0] <= 0] or keys[:1]
                     if k0[-1][4:6] != keys[-1][4:6]:
@@ -222,13 +223,15 @@ def red_battery_frame(hud):
                     k0 = [k for k in keys if struct.unpack_from("<f", k)[0] <= 0] or keys[:1]
                     first, = struct.unpack_from("<f", k0[-1], 4)
                     if first != last:
-                        keys += [hermite(f, last), hermite(7.0, last), hermite(7.0, first)]
-    # New: P_BatF_00's konst 5 (the low colour, orange) turns red at frame 7.
+                        # a flat copy of the last key first, so its own slope can't bend the frames after it
+                        keys += [hermite(f, last)] + ([hermite(6.0, last)] if f < 6 else []) + [hermite(7.0, first)]
+    # New: P_BatF_00's konst 5 (the low colour, orange) turns red at frame 7. e8463c, not a purer red: the bar
+    # is 2 x colour x a light texture, and a channel that clips everywhere loses the texture's stripes.
     clmc = [t for e in entries if e[0][:10] == b"P_BatF_00\0" for t in e[2] if t[0] == b"CLMC"][0][1]
     alpha = [i for i in clmc if i[0][1] == 27][0]
-    for target, orange, red in ((24, 0xF5, 0xE6), (25, 0x7D, 0x28), (26, 0x41, 0x28)):
+    for target, orange, red in ((24, 0xF5, 0xE8), (25, 0x7D, 0x46), (26, 0x41, 0x3C)):
         header = bytearray(alpha[0]); header[1] = target
-        clmc.append([header, [hermite(7.0, orange), hermite(7.0, red)]])
+        clmc.append([header, [hermite(0.0, orange), hermite(6.0, orange), hermite(7.0, red)]])
     new = clan_write(bytes(head), p, entries)
     grow = (len(new) - n + 0x7F) & ~0x7F  # files after it move down, keeping their alignment
     out = bytearray(hud[:o]) + new + bytes(n + grow - len(new)) + hud[o + n:]
