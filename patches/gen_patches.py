@@ -61,6 +61,8 @@ CODE = [
     ("hour12", "src/hour12.s", {}, [0x13B41C, 0x13B45C]),
     # Battery levels 0-1: the one bar's colour red instead of orange, set when the battery frame is.
     ("lowbat", "src/lowbat.s", {0xdead0000: 0x33C14C, 0xdead0001: BSS_END + 8}, [0x0EF614]),
+    # With icon or lowbat: expire their cached readings while on the charger (see charger.s).
+    ("charger", "src/charger.s", {0xdead0001: BSS_END + 4}, [0x0EF5AC]),
 ]
 
 # Plain instruction swaps added to a tweak's .ips: (offset, new word).

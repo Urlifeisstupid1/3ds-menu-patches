@@ -20,7 +20,7 @@ _start:
     push {r0-r7, r12, lr}
     cmp r5, 1                    ; forced update (after suspend/sleep): read now
     moveq r0, 0
-    movne r0, 30                 ; otherwise every 30 calls (once a second)
+    movne r0, 30                 ; otherwise every 30 calls (it is called once a second)
     load r7, BatteryCachePtr
     bl getBatteryLevel
     ldrb r6, [r4, #0xbb]         ; no reading: the HOME Menu's levels 0-1 (the blinking bar)

@@ -197,11 +197,12 @@ static bool installCode(void)
 {
     remove(TITLE_DIR "/code.ips");
     remove(TITLE_DIR "/exheader.bin");
-    const char *parts[4];
+    const char *parts[6];  // one for each line below
     int n = 0;
     if (values[OPT_PERCENT]) parts[n++] = "romfs:/code/percent.ips";
     if (values[OPT_ICON])    parts[n++] = "romfs:/code/icon.ips";
     if (values[OPT_LOWBAT])  parts[n++] = "romfs:/code/lowbat.ips";
+    if (values[OPT_ICON] || values[OPT_LOWBAT]) parts[n++] = "romfs:/code/charger.ips";
     if (values[OPT_CLOCK])   parts[n++] = "romfs:/code/hour12.ips";
     if (values[OPT_COLON])   parts[n++] = "romfs:/code/colon.ips";
     if (!n) return true;
