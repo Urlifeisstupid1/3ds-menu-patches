@@ -1,15 +1,15 @@
-// The app's texts in the EU HOME Menu's languages, picked by the console's system language.
+// The app's texts in the EU HOME Menu's languages (the US has four of them), picked by the console's system language.
 // Texts that don't fit their box are drawn smaller (see fit in main.c).
 #pragma once
 
 typedef struct {
-    const char *msbt;  // the HOME Menu's status bar texts for this language: romfs message_hud/<msbt>
+    const char *msbt;  // the HOME Menu's status bar texts for this language: romfs message_hud/<EU_ or US_><msbt>
     const char *names[NUM_OPTIONS];  // by OPT_*
     const char *choices[NUM_OPTIONS][4];
     const char *help[NUM_OPTIONS];
     const char *heading, *option, *setting, *quit, *save;
     const char *notSaved, *saving, *restarting, *restartYourself, *writeFailed, *ampmDate;
-    const char *cantRead, *badVersion, *japan, *usSoon, *euOnly;
+    const char *cantRead, *badVersion, *japan, *euOnly;
     const char *regions[7], *unknownRegion;  // CFG_REGION_JPN .. CFG_REGION_TWN
     const char *updateFound, *updating, *updateFailed, *updatedRestart, *updatedAgain, *patchesChanged;
     const char *quitAgain, *removeTab, *removed;
@@ -17,7 +17,7 @@ typedef struct {
 } Lang;
 
 static const Lang english = {
-    "EU_English",
+    "English",
     {
         [OPT_WALKCOIN]  = "Steps/coins",
         [OPT_SPEED]     = "Steps/coins swap",
@@ -55,7 +55,7 @@ static const Lang english = {
     "Not saved yet.", "Saving...", "Saved. Restarting...", "Saved. Restart the 3DS to apply.",
     "Failed writing to the SD card.", "am/pm needs a shorter Date.",
     "Can't read the HOME Menu files.", "This HOME Menu isn't supported.", "Japan isn't supported yet.",
-    "US support is coming soon.", "Only EU consoles are supported.",
+    "Only EU and US consoles are supported.",
     { "JP console", "US console", "EU console", "AU console", "CN console", "KR console", "TW console" },
     "Unknown region",
     "Version %s is out: press Y to update.",
@@ -72,7 +72,7 @@ static const Lang english = {
 };
 
 static const Lang french = {
-    "EU_French",
+    "French",
     {
         [OPT_WALKCOIN]  = "Pas/pièces",
         [OPT_SPEED]     = "Alternance pas/pièces",
@@ -110,7 +110,7 @@ static const Lang french = {
     "Pas encore enregistré.", "Enregistrement...", "Enregistré. Redémarrage...", "Enregistré. Redémarrez la 3DS.",
     "Échec d'écriture sur la carte SD.", "am/pm demande une Date plus courte.",
     "Impossible de lire le menu HOME.", "Ce menu HOME n'est pas pris en charge.", "Japon pas encore pris en charge.",
-    "Prise en charge US bientôt.", "Consoles EU uniquement.",
+    "Consoles EU et US uniquement.",
     { "Console JP", "Console US", "Console EU", "Console AU", "Console CN", "Console KR", "Console TW" },
     "Région inconnue",
     "La version %s est sortie : Y pour mettre à jour.",
@@ -127,7 +127,7 @@ static const Lang french = {
 };
 
 static const Lang german = {
-    "EU_German",
+    "German",
     {
         [OPT_WALKCOIN]  = "Schritte/Münzen",
         [OPT_SPEED]     = "Wechsel Schritte/Münzen",
@@ -165,7 +165,7 @@ static const Lang german = {
     "Noch nicht gespeichert.", "Speichern...", "Gespeichert. Neustart...", "Gespeichert. 3DS neu starten.",
     "Fehler beim Schreiben auf die SD-Karte.", "am/pm braucht ein kürzeres Datum.",
     "HOME-Menü kann nicht gelesen werden.", "Dieses HOME-Menü wird nicht unterstützt.",
-    "Japan wird noch nicht unterstützt.", "US-Unterstützung kommt bald.", "Nur EU-Konsolen werden unterstützt.",
+    "Japan wird noch nicht unterstützt.", "Nur EU- und US-Konsolen werden unterstützt.",
     { "JP-Konsole", "US-Konsole", "EU-Konsole", "AU-Konsole", "CN-Konsole", "KR-Konsole", "TW-Konsole" },
     "Unbekannte Region",
     "Version %s ist da: Y zum Aktualisieren.",
@@ -182,7 +182,7 @@ static const Lang german = {
 };
 
 static const Lang italian = {
-    "EU_Italian",
+    "Italian",
     {
         [OPT_WALKCOIN]  = "Passi/monete",
         [OPT_SPEED]     = "Alternanza passi/monete",
@@ -220,7 +220,7 @@ static const Lang italian = {
     "Non ancora salvato.", "Salvataggio...", "Salvato. Riavvio...", "Salvato. Riavvia il 3DS.",
     "Errore di scrittura sulla scheda SD.", "am/pm richiede una Data più corta.",
     "Impossibile leggere il menu HOME.", "Questo menu HOME non è supportato.", "Giappone non ancora supportato.",
-    "Supporto USA in arrivo.", "Solo console EU supportate.",
+    "Solo console EU e USA supportate.",
     { "Console JP", "Console US", "Console EU", "Console AU", "Console CN", "Console KR", "Console TW" },
     "Regione sconosciuta",
     "È uscita la versione %s: Y per aggiornare.",
@@ -237,7 +237,7 @@ static const Lang italian = {
 };
 
 static const Lang spanish = {
-    "EU_Spanish",
+    "Spanish",
     {
         [OPT_WALKCOIN]  = "Pasos/monedas",
         [OPT_SPEED]     = "Cambio pasos/monedas",
@@ -275,7 +275,7 @@ static const Lang spanish = {
     "Sin guardar.", "Guardando...", "Guardado. Reiniciando...", "Guardado. Reinicia la 3DS.",
     "Error al escribir en la tarjeta SD.", "am/pm necesita una Fecha más corta.",
     "No se puede leer el menú HOME.", "Este menú HOME no es compatible.", "Japón aún no es compatible.",
-    "Pronto será compatible con EE. UU.", "Solo consolas europeas.",
+    "Solo consolas europeas y de EE. UU.",
     { "Consola JP", "Consola US", "Consola EU", "Consola AU", "Consola CN", "Consola KR", "Consola TW" },
     "Región desconocida",
     "Ya está la versión %s: Y para actualizar.",
@@ -292,7 +292,7 @@ static const Lang spanish = {
 };
 
 static const Lang dutch = {
-    "EU_Dutch",
+    "Dutch",
     {
         [OPT_WALKCOIN]  = "Stappen/munten",
         [OPT_SPEED]     = "Wissel stappen/munten",
@@ -330,7 +330,7 @@ static const Lang dutch = {
     "Nog niet opgeslagen.", "Opslaan...", "Opgeslagen. Herstarten...", "Opgeslagen. Herstart de 3DS.",
     "Schrijven naar de SD-kaart mislukt.", "am/pm heeft een kortere Datum nodig.",
     "Kan het HOME-menu niet lezen.", "Dit HOME-menu wordt niet ondersteund.", "Japan wordt nog niet ondersteund.",
-    "Ondersteuning voor de VS komt eraan.", "Alleen EU-consoles.",
+    "Alleen EU- en VS-consoles.",
     { "JP-console", "US-console", "EU-console", "AU-console", "CN-console", "KR-console", "TW-console" },
     "Onbekende regio",
     "Versie %s is uit: Y om bij te werken.",
@@ -347,7 +347,7 @@ static const Lang dutch = {
 };
 
 static const Lang portuguese = {
-    "EU_Portuguese",
+    "Portuguese",
     {
         [OPT_WALKCOIN]  = "Passos/moedas",
         [OPT_SPEED]     = "Troca passos/moedas",
@@ -385,7 +385,7 @@ static const Lang portuguese = {
     "Ainda não guardado.", "A guardar...", "Guardado. A reiniciar...", "Guardado. Reinicia a 3DS.",
     "Erro ao escrever no cartão SD.", "am/pm precisa de uma Data mais curta.",
     "Não é possível ler o menu HOME.", "Este menu HOME não é suportado.", "Japão ainda não é suportado.",
-    "Suporte para os EUA em breve.", "Só consolas europeias.",
+    "Só consolas europeias e dos EUA.",
     { "Consola JP", "Consola US", "Consola EU", "Consola AU", "Consola CN", "Consola KR", "Consola TW" },
     "Região desconhecida",
     "Saiu a versão %s: Y para atualizar.",
@@ -402,7 +402,7 @@ static const Lang portuguese = {
 };
 
 static const Lang russian = {
-    "EU_Russian",
+    "Russian",
     {
         [OPT_WALKCOIN]  = "Шаги/монеты",
         [OPT_SPEED]     = "Смена шагов/монет",
@@ -440,7 +440,7 @@ static const Lang russian = {
     "Не сохранено.", "Сохранение...", "Сохранено. Перезапуск...", "Сохранено. Перезапустите 3DS.",
     "Ошибка записи на SD-карту.", "Для am/pm нужна более короткая дата.",
     "Не удаётся прочитать меню HOME.", "Это меню HOME не поддерживается.", "Япония пока не поддерживается.",
-    "Поддержка США скоро появится.", "Только для европейских консолей.",
+    "Только для консолей Европы и США.",
     { "Консоль JP", "Консоль US", "Консоль EU", "Консоль AU", "Консоль CN", "Консоль KR", "Консоль TW" },
     "Регион неизвестен",
     "Вышла версия %s: Y — обновить.",

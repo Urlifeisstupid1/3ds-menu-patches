@@ -13,9 +13,25 @@
 #include "hudfile.h"
 #include "update.h"
 
-#define TITLE_DIR "sdmc:/luma/titles/0004003000009802"
-#define ROMFS_DIR TITLE_DIR "/romfs"
 #define CFG_PATH  "sdmc:/3ds/menu-tweaks.cfg"
+
+// What differs between the regions' HOME Menus. `menu` is set once at start, from the console's region.
+typedef struct {
+    u32 title;           // title id low word
+    const char *msbt;    // prefix of its message_hud language folders
+    const char *suffix;  // of romfs:/code and exheader.bin (patches/gen_patches.py)
+    int version;         // title version of HOME Menu 11.17, which the code patches are for
+} Menu;
+static const Menu menuEUR = { 0x00009802, "EU_", "", 29 }, menuUSA = { 0x00008F02, "US_", "_us", 30 };
+static const Menu *menu = &menuEUR;
+
+// A path in Luma's folder for this HOME Menu; good until the next call.
+static const char *titlePath(const char *sub)
+{
+    static char path[128];
+    snprintf(path, sizeof path, "sdmc:/luma/titles/00040030%08lX%s", (unsigned long)menu->title, sub);
+    return path;
+}
 
 // Listed left to right as they appear on the status bar.
 enum { OPT_WALKCOIN, OPT_SPEED, OPT_DATE, OPT_CLOCK, OPT_ZERO, OPT_COLON, OPT_PERCENT, OPT_ICON, OPT_LOWBAT, NUM_OPTIONS };
@@ -108,7 +124,7 @@ static Result openHome(void)
 {
     s64 luma;
     if (R_FAILED(svcGetSystemInfo(&luma, 0x10000, 0))) return 0xFFFFFFFF;  // not Luma3DS: no svcControlService
-    u32 arch[4] = { 0x00009802, 0x00040030, MEDIATYPE_NAND, 0 };
+    u32 arch[4] = { menu->title, 0x00040030, MEDIATYPE_NAND, 0 };
     // Title access: content 0, NCCH section 0 (RomFS), a mask allowing every content type, no seed.
     u32 file[9] = { 0, 0, 0, 0x3F };
     Result rc = svcControlService(0 /* steal client session */, &pxi, "PxiFS0");
@@ -198,21 +214,26 @@ static bool installCode(void)
 {
     const char *parts[6];  // one for each line below
     int n = 0;
-    if (values[OPT_PERCENT]) parts[n++] = "romfs:/code/percent.ips";
-    if (values[OPT_ICON])    parts[n++] = "romfs:/code/icon.ips";
-    if (values[OPT_LOWBAT])  parts[n++] = "romfs:/code/lowbat.ips";
-    if (values[OPT_ICON] || values[OPT_LOWBAT]) parts[n++] = "romfs:/code/charger.ips";
-    if (values[OPT_CLOCK])   parts[n++] = "romfs:/code/hour12.ips";
-    if (values[OPT_COLON])   parts[n++] = "romfs:/code/colon.ips";
+    if (values[OPT_PERCENT]) parts[n++] = "percent";
+    if (values[OPT_ICON])    parts[n++] = "icon";
+    if (values[OPT_LOWBAT])  parts[n++] = "lowbat";
+    if (values[OPT_ICON] || values[OPT_LOWBAT]) parts[n++] = "charger";
+    if (values[OPT_CLOCK])   parts[n++] = "hour12";
+    if (values[OPT_COLON])   parts[n++] = "colon";
     if (!n) return true;
 
-    FILE *f = fopen(TITLE_DIR "/code.ips", "wb");
+    FILE *f = fopen(titlePath("/code.ips"), "wb");
     if (!f) return false;
     bool ok = fwrite("PATCH", 1, 5, f) == 5;
-    for (int i = 0; i < n; i++) ok = ok && appendFile(f, parts[i]);
+    char src[64];
+    for (int i = 0; i < n; i++) {
+        snprintf(src, sizeof src, "romfs:/code%s/%s.ips", menu->suffix, parts[i]);
+        ok = ok && appendFile(f, src);
+    }
     ok = ok && fwrite("EOF", 1, 3, f) == 3;
     if (fclose(f) != 0) ok = false;
-    return ok && copyFile("romfs:/exheader.bin", TITLE_DIR "/exheader.bin");
+    snprintf(src, sizeof src, "romfs:/exheader%s.bin", menu->suffix);
+    return ok && copyFile(src, titlePath("/exheader.bin"));
 }
 
 static bool installHud(void)
@@ -231,12 +252,12 @@ static bool installHud(void)
         ok = pat && applyPatch(hud, size, pat, patSize);
         free(pat);
     }
-    ok = ok && writeLz11Literal(ROMFS_DIR "/hud_LZ.bin", hud, size);
+    ok = ok && writeLz11Literal(titlePath("/romfs/hud_LZ.bin"), hud, size);
     free(hud);
     return ok;
 }
 
-// Writes or removes the status bar texts for every language the app has files for.
+// Writes or removes the status bar texts for every language the app has files for in this region.
 static bool installMessages(bool install)
 {
     DIR *d = opendir("romfs:/msbt");
@@ -244,10 +265,10 @@ static bool installMessages(bool install)
     bool ok = true;
     struct dirent *e;
     char src[320], dst[320], home[320];
-    if (install) mkdir(ROMFS_DIR "/message_hud", 0777);
+    if (install) mkdir(titlePath("/romfs/message_hud"), 0777);
     while ((e = readdir(d))) {
-        if (e->d_name[0] == '.') continue;
-        snprintf(dst, sizeof dst, ROMFS_DIR "/message_hud/%s", e->d_name);
+        if (strncmp(e->d_name, menu->msbt, strlen(menu->msbt))) continue;  // the other region's
+        snprintf(dst, sizeof dst, "%s/%.32s", titlePath("/romfs/message_hud"), e->d_name);
         if (!install) {
             snprintf(dst + strlen(dst), sizeof dst - strlen(dst), "/hud_msbt_LZ.bin");
             remove(dst);
@@ -270,10 +291,10 @@ static bool installMessages(bool install)
 // Only our own files are removed; anything else in the folder is left alone.
 static void removePatches(void)
 {
-    remove(TITLE_DIR "/code.ips");
-    remove(TITLE_DIR "/exheader.bin");
-    remove(ROMFS_DIR "/hud_LZ.bin");
-    remove(ROMFS_DIR "/font/Hud_JP.bcfnt");
+    remove(titlePath("/code.ips"));
+    remove(titlePath("/exheader.bin"));
+    remove(titlePath("/romfs/hud_LZ.bin"));
+    remove(titlePath("/romfs/font/Hud_JP.bcfnt"));
     installMessages(false);
 }
 
@@ -281,14 +302,14 @@ static bool install(void)
 {
     mkdir("sdmc:/luma", 0777);
     mkdir("sdmc:/luma/titles", 0777);
-    mkdir(TITLE_DIR, 0777);
+    mkdir(titlePath(""), 0777);
     removePatches();
     bool ok = installCode();
     bool romfs = values[OPT_PERCENT] || values[OPT_CLOCK] == 2 || values[OPT_ZERO] || values[OPT_DATE] || values[OPT_WALKCOIN] || values[OPT_SPEED];
     if (romfs) {
-        mkdir(ROMFS_DIR, 0777);
-        mkdir(ROMFS_DIR "/font", 0777);
-        ok &= writeFile(ROMFS_DIR "/font/Hud_JP.bcfnt", fontData, fontSize);
+        mkdir(titlePath("/romfs"), 0777);
+        mkdir(titlePath("/romfs/font"), 0777);
+        ok &= writeFile(titlePath("/romfs/font/Hud_JP.bcfnt"), fontData, fontSize);
         ok &= installHud();
         ok &= installMessages(true);
     }
@@ -579,7 +600,11 @@ static void readHomeTexts(void)
 {
     static const char *weeks[7] = { "week_sun", "week_mon", "week_tue", "week_wed", "week_thu", "week_fri", "week_sat" };
     char path[64], label[16];
-    snprintf(path, sizeof path, "message_hud/%s/hud_msbt_LZ.bin", L->msbt);
+    // The US HOME Menu has no German, Italian, Dutch or Russian: those read its English texts.
+    struct stat st;
+    snprintf(path, sizeof path, "romfs:/msbt/%s%s", menu->msbt, L->msbt);
+    const char *language = stat(path, &st) == 0 ? L->msbt : "English";
+    snprintf(path, sizeof path, "message_hud/%s%s/hud_msbt_LZ.bin", menu->msbt, language);
     size_t rawSize, size = 0;
     uint8_t *raw = romfsFile(homeRead, NULL, path, &rawSize), *m = raw ? lz11Decompress(raw, rawSize, &size) : NULL;
     uint16_t u[48];
@@ -877,15 +902,15 @@ static void drawTop(int cursor, const char *status, u32 statusColor)
 
 static bool supported;  // this console's HOME Menu can be patched; if not, X only removes the patches
 
-// The code patches are for HOME Menu 11.17: title version 29.x (its exheader's remaster version). Its layout
+// The code patches are for HOME Menu 11.17: title version 29.x in Europe, 30.x in the US (its exheader's remaster version). Its layout
 // and font can stay the same across versions, so they alone don't prove the code matches. If the version
 // can't be read, the layout and font check decides, as before.
 static bool homeCodeMatches(void)
 {
-    u64 tid = 0x0004003000009802ULL;
+    u64 tid = 0x0004003000000000ULL | menu->title;
     AM_TitleEntry e;
     if (R_FAILED(amInit())) return true;
-    bool ok = R_FAILED(AM_GetTitleInfo(MEDIATYPE_NAND, 1, &tid, &e)) || e.version >> 10 == 29;
+    bool ok = R_FAILED(AM_GetTitleInfo(MEDIATYPE_NAND, 1, &tid, &e)) || e.version >> 10 == menu->version;
     amExit();
     return ok;
 }
@@ -1023,6 +1048,9 @@ int main(int argc, char **argv)
     listTop = ceilf(3 + lineHeight(T_SMALL));
     romfsInit();
     cfguInit();
+    u8 region = 0xFF;
+    CFGU_SecureInfoGetRegion(&region);
+    if (region == CFG_REGION_USA) menu = &menuUSA;  // before anything reads the HOME Menu or its folder
     u8 language = CFG_LANGUAGE_EN;
     CFGU_GetSystemLanguage(&language);
     L = languageFor(language);
@@ -1036,10 +1064,8 @@ int main(int argc, char **argv)
     readLive();
     u64 lastRead = osGetTime();
 
-    u8 region = 0xFF;
-    CFGU_SecureInfoGetRegion(&region);
     snprintf(regionName, sizeof regionName, "%s, v" APP_VERSION, region < 7 ? L->regions[region] : L->unknownRegion);
-    supported = region == CFG_REGION_EUR;
+    supported = region == CFG_REGION_EUR || region == CFG_REGION_USA;
 
     // The HOME Menu's own files, read from the console: the app ships only our changes to them.
     Result homeRc = supported ? openHome() : 0;
@@ -1052,7 +1078,6 @@ int main(int argc, char **argv)
         readHomeTexts();
     }
     const char *status = region == CFG_REGION_JPN ? L->japan
-                       : region == CFG_REGION_USA ? L->usSoon
                        : !supported ? L->euOnly
                        : !home ? cantRead
                        : !hudBase || !fontData || !homeCodeMatches() ? L->badVersion : "";

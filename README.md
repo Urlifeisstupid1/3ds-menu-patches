@@ -1,7 +1,8 @@
 # Menu Tweaks
 
-> **Europe only.** Menu Tweaks works only on **European (EUR) 3DS consoles** running system version **11.17**.
-> It won't change anything on US, Japanese or other consoles. US support is in progress; for Japanese, see
+> **Europe and US only.** Menu Tweaks works on **European (EUR) and US (USA) 3DS consoles** running system
+> version **11.17**. **US support is untested on hardware.** It won't change anything on Japanese or other
+> consoles; for Japanese, see
 > [Help wanted: Japanese version](#help-wanted-japanese-version).
 
 ## What is this?
@@ -30,7 +31,7 @@ the battery % layout caused.
 
 ### Requirements
 
-- A European 3DS / 2DS / New 3DS / New 2DS on system version 11.17
+- A European or US 3DS / 2DS / New 3DS / New 2DS on system version 11.17
 - [Luma3DS](https://github.com/LumaTeam/Luma3DS) custom firmware with the Homebrew Launcher
 
 ## Roadmap
@@ -56,18 +57,20 @@ one, it says so at the bottom of the top screen: press Y to download and install
 when started from the Homebrew Launcher). The CIA restarts into the new version by itself.
 
 **Languages:** the app and its status bar preview follow the console's language: English, French, German,
-Italian, Spanish, Dutch, Portuguese or Russian.
+Italian, Spanish, Dutch, Portuguese or Russian. On US consoles, the preview's HOME Menu texts are
+English for German, Italian, Dutch and Russian, which the US HOME Menu doesn't have.
 
 Turning everything off and saving removes the patch.
 
 ## How it works
 
-Luma applies a `code.ips` and replacement romfs files from `sd:/luma/titles/0004003000009802/` when the
-HOME Menu starts. The app carries none of the HOME Menu's own files (except its exheader): when you save,
+Luma applies a `code.ips` and replacement romfs files from `sd:/luma/titles/0004003000009802/` (US:
+`0004003000008F02`) when the HOME Menu starts. The app carries none of the HOME Menu's own files (except its exheader): when you save,
 it reads them from your console's HOME Menu and applies the changes it carries in its own `romfs/`:
 
 - `code.ips`: joins the pieces in `romfs/code/` for the code tweaks you picked (each has its own fixed place
-  in the HOME Menu's free space, so any combination works), plus `exheader.bin`
+  in the HOME Menu's free space, so any combination works), plus `exheader.bin` (US: `romfs/code_us/` and
+  `exheader_us.bin`)
 - `romfs/hud_LZ.bin` (status bar layout): the console's, with `romfs/hud.dif`, then the patches from
   `romfs/hud/` for your choices
 - `romfs/message_hud/<language>/hud_msbt_LZ.bin` (status bar texts): the console's, with the diff from
@@ -107,7 +110,7 @@ Needs [armips](https://github.com/Kingcom/armips) on PATH, Python 3, and devkitA
 ## Help wanted: Japanese version
 
 The patches modify the HOME Menu's code at exact locations, and those locations are different in each
-region's HOME Menu. US support is in progress. To make a Japanese version I need the **decrypted HOME Menu**
+region's HOME Menu. To make a Japanese version I need the **decrypted HOME Menu**
 from a Japanese console on system version **11.17**. With GodMode9:
 
 1. Hold **START** while powering on to open GodMode9.
