@@ -415,6 +415,33 @@ static float fit(const char *str, float scale, float maxW)
     return w > maxW ? scale * maxW / w : scale;
 }
 
+// The scale at which str, word-wrapped to maxW, fits in maxH. Measured in its own buffer, cleared for each
+// try, so the frame's text buffer doesn't fill up. Wraps at spaces, as C2D_WordWrap does.
+static C2D_TextBuf measureBuf;
+static float fitWrapped(const char *str, float scale, float maxW, float maxH)
+{
+    for (int tries = 0; tries < 8; tries++, scale *= 0.93f) {
+        char line[256] = "", next[256];
+        int lines = 1;
+        for (const char *w = str; *w;) {
+            const char *end = strchr(w, ' ');
+            int len = end ? end - w : (int)strlen(w);
+            snprintf(next, sizeof next, "%s%s%.*s", line, *line ? " " : "", len, w);
+            C2D_Text t;
+            float width;
+            C2D_TextBufClear(measureBuf);
+            C2D_TextParse(&t, measureBuf, next);
+            C2D_TextGetDimensions(&t, scale * TEXT_BOOST, scale * TEXT_BOOST, &width, NULL);
+            if (width > maxW && *line) { lines++; snprintf(line, sizeof line, "%.*s", len, w); }
+            else snprintf(line, sizeof line, "%s", next);
+            w += len;
+            while (*w == ' ') w++;
+        }
+        if (lines * lineHeight(scale) <= maxH) break;
+    }
+    return scale;
+}
+
 // flags: 0 (x is the left), C2D_AlignCenter (the centre) or C2D_AlignRight (the right).
 static void text(const char *str, float x, float y, float scale, u32 color, u32 flags)
 {
@@ -749,9 +776,10 @@ static void drawStatusBar(void)
     formatDate(date, sizeof date, t, values[OPT_DATE]);
     int h = t->tm_hour;
     if (values[OPT_CLOCK]) h = h % 12 ? h % 12 : 12;
-    // By default the language's own format: %I is "09", %H is "9" (patches/gen_patches.py, hours_format).
+    // By default the language's own format (patches/gen_patches.py, hours_format). The HOME Menu's formatter
+    // prints %I as "%02d" ("09") and %H as "%2d" (" 9", space-padded).
     bool pad = values[OPT_ZERO] == 1 || (values[OPT_ZERO] == 0 && !strstr(hourFormat, "%H"));
-    snprintf(hour, sizeof hour, pad ? "%02d" : "%d", h);
+    snprintf(hour, sizeof hour, pad ? "%02d" : "%2d", h);
     // The battery % patch writes "  82%", " 100%" or " Error" after the minutes.
     char battery[8] = "";
     if (values[OPT_PERCENT])
@@ -833,10 +861,14 @@ static void drawTop(int cursor, const char *status, u32 statusColor)
         textMid(tags[i], px + 18 + tagW / 2, y, 20, T_TAG, RGB(0xFFFFFF), C2D_AlignCenter);
         textMid(facts[i], px + 18 + tagW + 10, y, 20, fit(facts[i], T_SMALL, pw - 46 - tagW), C_INK, 0);
     }
+    // Smaller when a long translation would run past the panel; measured once per option.
+    static int helpFor = -1;
+    static float helpScale;
+    if (helpFor != cursor) helpScale = fitWrapped(L->help[cursor], T_SMALL, pw - 36, py + ph - 4 - (y + 6)), helpFor = cursor;
     C2D_Text t;
     C2D_TextParse(&t, textBuf, L->help[cursor]);
     C2D_TextOptimize(&t);
-    C2D_DrawText(&t, C2D_WithColor | C2D_WordWrap, px + 18, y + 6, 0, T_SMALL * TEXT_BOOST, T_SMALL * TEXT_BOOST,
+    C2D_DrawText(&t, C2D_WithColor | C2D_WordWrap, px + 18, y + 6, 0, helpScale * TEXT_BOOST, helpScale * TEXT_BOOST,
                  C_MUTED, pw - 36);
     text(regionName, 17, 212, T_SMALL, C_MUTED, 0);
     float statusW = 366 - textWidth(regionName, T_SMALL) - 12;
@@ -954,6 +986,7 @@ int main(int argc, char **argv)
     C3D_RenderTarget *top = C2D_CreateScreenTarget(GFX_TOP, GFX_LEFT);
     C3D_RenderTarget *bottom = C2D_CreateScreenTarget(GFX_BOTTOM, GFX_LEFT);
     textBuf = C2D_TextBufNew(4096);  // fit() measures text too
+    measureBuf = C2D_TextBufNew(256);
     fontLine = fontGetInfo(fontGetSystemFont())->lineFeed * 30.0f / fontGetGlyphInfo(fontGetSystemFont())->cellHeight;
     listTop = ceilf(3 + lineHeight(T_SMALL));
     romfsInit();
@@ -1111,6 +1144,7 @@ int main(int argc, char **argv)
     if (hudReady) C3D_TexDelete(&hudTex);
     statusSpritesFree(&sprites);
     C2D_TextBufDelete(textBuf);
+    C2D_TextBufDelete(measureBuf);
     C2D_Fini();
     C3D_Fini();
     closeHome();
