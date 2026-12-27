@@ -4,18 +4,20 @@
   code/<tweak>.ips      IPS records for one code tweak (no PATCH/EOF), at a fixed address, so the
                         app can join any selection into one code.ips
   exheader.bin          one exheader for every selection (mcu::HWC added, .text covers all slots)
+  code_us/, exheader_us.bin  the same two for the US HOME Menu (hud*, font.dif serve both regions)
   hud.dif               diff from the console's status bar layout (hud_LZ.bin, uncompressed) to ours;
                         the app applies it, then the option patches, and writes hud_LZ.bin
   hud/<option><n>.pat   byte patches for the layout, one per option choice: repeated
                         [u32 offset][u32 length][bytes]; choices of different options never overlap
   font.dif              diff from the console's status bar font to ours: R-YaTian's (with %), plus "p"
   msbt/<lang>/d<date>z<zero>a<ampm>.dif
-                        diffs from the console's status bar texts, per language and option
+                        diffs from the console's status bar texts, per language (EU_*, US_*) and option
 
 The app reads the originals from the console's own HOME Menu, so it ships none of Nintendo's files
-except the exheader. Diffs are in ctrfmt.py's format; patches/fork/ holds R-YaTian's changes as diffs.
+except the exheaders. Diffs are in ctrfmt.py's format; patches/fork/ holds R-YaTian's changes as diffs.
 
-Usage: gen_patches.py <HOME Menu romfs dir>   (from a dump of your own console)
+Usage: gen_patches.py <EU HOME Menu romfs dir> [US HOME Menu romfs dir]   (from dumps of your own consoles)
+Without the US romfs, the US texts (msbt/US_*) are left as they are; everything else is still built.
 armips must be on PATH. Patch helpers come from nowrep's createips.py and its forks.
 """
 import os, re, shutil, struct, subprocess, sys
@@ -25,7 +27,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 os.chdir(HERE)  # the .s files include "src/..." relative to here
 OUT = os.path.join(HERE, "../romfs")
 AMPM_WIDTH = 20  # width of "pm" in the status bar font (p 8 + m 12), checked in build_font
-FREE_START, FREE_END = 0x20560C, 0x206000  # free space at the end of .text in the EU HOME Menu
+FREE_END = 0x206000  # end of the last .text page; the free space starts at each region's "free_start"
 BSS_END = 0x3827F0  # .data at 0x32A000 + 0x170D4, then 0x4171C of .bss (checked against the exheader below)
 
 
@@ -35,6 +37,17 @@ def branch_link(diff):
 
 def ips_record(offset, data):
     return struct.pack(">I", offset)[1:] + struct.pack(">H", len(data)) + data
+
+
+# The tables below use the EU file offsets; each region's "at" maps them to its own.
+US_AT = {0x0EF3A8: 0x0EF0BC, 0x0EF3EC: 0x0EF100, 0x0EF584: 0x0EF298, 0x0EF5AC: 0x0EF2C0, 0x0EF614: 0x0EF328,
+         0x13B41C: 0x13B3E8, 0x13B45C: 0x13B428, 0x17CC84: 0x17CC68}
+REGIONS = [  # suffix of code/ and exheader.bin, .text size, lowbat.s's two functions, exheader source
+    {"suffix": "", "free_start": 0x20560C, "find_pane": 0x229600, "set_color": 0x209EB4,
+     "exheader": "extheader_E.bin", "at": lambda o: o},
+    {"suffix": "_us", "free_start": 0x205174, "find_pane": 0x229314, "set_color": 0x209BC8,
+     "exheader": "extheader_U.bin", "at": US_AT.__getitem__},
+]
 
 
 def assemble(source, substitutions={}):
@@ -76,18 +89,20 @@ SWAPS = {
 }
 
 
-def build_code():
-    os.makedirs(f"{OUT}/code")
-    slot = FREE_START
+def build_code(region):
+    code, at = f"{OUT}/code{region['suffix']}", region["at"]
+    os.makedirs(code)
+    functions = {0xdead0002: region["find_pane"], 0xdead0003: region["set_color"]}
+    slot = region["free_start"]
     for name, src, subs, hooks in CODE:
-        body = assemble(src, subs)
-        records = b"".join(ips_record(h, branch_link(slot - h)) for h in hooks) + ips_record(slot, body)
-        open(f"{OUT}/code/{name}.ips", "wb").write(records)
+        body = assemble(src, {**subs, **functions})
+        records = b"".join(ips_record(at(h), branch_link(slot - at(h))) for h in hooks) + ips_record(slot, body)
+        open(f"{code}/{name}.ips", "wb").write(records)
         slot += len(body)
     assert slot <= FREE_END, "code tweaks don't fit"
     for name, swaps in SWAPS.items():
-        open(f"{OUT}/code/{name}.ips", "ab").write(b"".join(ips_record(o, struct.pack("<I", w)) for o, w in swaps))
-    exh = bytearray(open("extheader_E.bin", "rb").read())
+        open(f"{code}/{name}.ips", "ab").write(b"".join(ips_record(at(o), struct.pack("<I", w)) for o, w in swaps))
+    exh = bytearray(open(region["exheader"], "rb").read())
     for start in (0x250, 0x650):  # service lists in the exheader and its access descriptor
         for i in range(start, start + 0x100, 8):
             if exh[i:i+8] == bytes(8):
@@ -97,7 +112,7 @@ def build_code():
     data, size, bss = struct.unpack_from("<I", exh, 0x30)[0], struct.unpack_from("<I", exh, 0x38)[0], struct.unpack_from("<I", exh, 0x3C)[0]
     assert data + size + bss == BSS_END, hex(data + size + bss)
     struct.pack_into("<I", exh, 0x3C, bss + 12)  # the three cached battery readings
-    open(f"{OUT}/exheader.bin", "wb").write(exh)
+    open(f"{OUT}/exheader{region['suffix']}.bin", "wb").write(exh)
 
 
 # --- status bar layout ---------------------------------------------------------------------------
@@ -256,13 +271,13 @@ def hours_format(default, choice):
 
 
 def build_msbt(romfs):
-    shutil.rmtree(f"{OUT}/msbt", ignore_errors=True)
     base = os.path.join(romfs, "message_hud")
     for lang in sorted(os.listdir(base)):
         d = lz11_decompress(open(os.path.join(base, lang, "hud_msbt_LZ.bin"), "rb").read())
         labels, texts, _ = msbt_read(d)
         enc = lambda t: (t + "\0").encode("utf-16-le")
         text = lambda k: texts[labels[k]].decode("utf-16-le").rstrip("\0")
+        shutil.rmtree(f"{OUT}/msbt/{lang}", ignore_errors=True)
         os.makedirs(f"{OUT}/msbt/{lang}")
         for date in range(4):
             for zero in range(3):
@@ -283,13 +298,15 @@ def build_msbt(romfs):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
+    if len(sys.argv) not in (2, 3):
         sys.exit(__doc__)
-    for item in ("code", "exheader.bin", "hud.bin", "hud.dif", "hud", "font.bcfnt", "font.dif", "msbt", "patches"):
+    for item in ("code", "code_us", "exheader.bin", "exheader_us.bin", "hud.bin", "hud.dif", "hud", "font.bcfnt", "font.dif", "patches"):
         p = f"{OUT}/{item}"
         shutil.rmtree(p) if os.path.isdir(p) else os.path.exists(p) and os.remove(p)
     os.makedirs(OUT, exist_ok=True)
-    build_code()
-    build_hud(sys.argv[1])
-    build_msbt(sys.argv[1])
+    for region in REGIONS:
+        build_code(region)
+    build_hud(sys.argv[1])  # hud_LZ.bin and Hud_JP.bcfnt are identical in the US HOME Menu
+    for romfs in sys.argv[1:]:
+        build_msbt(romfs)
     print("written to", os.path.abspath(OUT))

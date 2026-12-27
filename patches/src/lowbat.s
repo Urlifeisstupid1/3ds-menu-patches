@@ -1,7 +1,7 @@
 .arm.little
 .create "lowbat.bin", 0
 
-; Low battery in red. Hooked over "ldr r0, [r4, #0x88]" at 0xEF614, where the HOME Menu sets the battery
+; Low battery in red. Hooked over "ldr r0, [r4, #0x88]" at 0xEF614 (US 0xEF328), where the HOME Menu sets the battery
 ; animation's frame when not on the charger. The one bar gets P_BatF_00's
 ; konst colour 5 (the low colour) in red at 5% or less (the MCU's reading, as the % shows it, so the same with
 ; either battery icon setting; the HOME Menu's levels 0-1 when there is no reading), else orange back. The colour is
@@ -32,7 +32,7 @@ _start:
 gotlow:
     ldr r0, [r4, #0x70]          ; the battery's layout
     add r1, pc, #Name-.-8
-    ldr r2, =0x229600            ; FindPane(layout, name)
+    ldr r2, =0xdead0002            ; FindPane(layout, name)
     blx r2
     cmp r0, #0
     beq done
@@ -50,7 +50,7 @@ next:
     mov r0, r5
     add r1, r6, #24              ; konst 5: 4 + 4 * 5 + channel
     ldrb r2, [r7, r6]
-    ldr r12, =0x209EB4           ; SetColorElement(material, target, value)
+    ldr r12, =0xdead0003           ; SetColorElement(material, target, value)
     blx r12
     add r6, r6, #1
     cmp r6, #3

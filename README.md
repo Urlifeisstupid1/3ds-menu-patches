@@ -85,9 +85,8 @@ Needs [armips](https://github.com/Kingcom/armips) on PATH, Python 3, and devkitA
 (or Docker with the `devkitpro/devkitarm` image). The CIA also needs
 [makerom](https://github.com/3DSGuy/Project_CTR) and [bannertool](https://github.com/diasurgical/bannertool) on PATH, and Python 3 (`meta/setver.py` writes the version into the CIA).
 
-    python3 patches/gen_patches.py <romfs dir>         # regenerate romfs/ from the romfs of your own
-                                                       #   HOME Menu dump (EU 11.17)
-    python3 patches/check_patches.py <dumped .code>    # optional: check code tweaks against a HOME Menu dump
+    python3 patches/gen_patches.py <EU romfs> [<US romfs>]  # regenerate romfs/ from your own HOME Menu dumps (11.17)
+    python3 patches/check_patches.py <dumped .code> [us]     # optional: check code tweaks against a dump
     make                                               # or: docker run --rm -v "$PWD":/w -w /w devkitpro/devkitarm make
     make cia                                           # after make; builds menu-tweaks.cia
     python3 meta/make_art.py                           # optional: redraw icon, banner and banner sound (Pillow)
@@ -101,7 +100,7 @@ Needs [armips](https://github.com/Kingcom/armips) on PATH, Python 3, and devkitA
 | `patches/ctrfmt.py` | LZ11, DARC, MSBT and diff helpers |
 | `patches/tev_dump.py` | prints the status bar layout's materials and their colour steps (TEV), which the preview follows |
 | `patches/check_patches.py`, `patches/test_*.c`, `patches/test_battery.py` | checks (the battery test runs the assembly in the `unicorn` CPU emulator, `pip install unicorn`) |
-| `patches/extheader_E.bin` | EU HOME Menu exheader |
+| `patches/extheader_E.bin`, `extheader_U.bin` | EU and US HOME Menu exheaders |
 | `romfs/` | generated files bundled into the app |
 | `meta/` | CIA icon, banner and banner sound (`make_art.py`), makerom settings, and the 3D spinning banner model `banner.cgfx` (rebuilt with `bannergen/`, see its README) |
 
