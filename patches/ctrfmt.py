@@ -34,51 +34,6 @@ def lz11_decompress(d):
     return bytes(out)
 
 
-def lz11_compress(d):
-    """Greedy LZ11 with a hash of 3-byte prefixes. Small files only, so speed is fine."""
-    n = len(d)
-    out = bytearray([0x11]) + (n.to_bytes(3, "little") if n < 1 << 24 else bytes(3) + n.to_bytes(4, "little"))
-    heads = {}
-    i = 0
-    while i < n:
-        flag_pos = len(out); out.append(0); flags = 0
-        for b in range(8):
-            if i >= n:
-                break
-            best_len = best_disp = 0
-            key = d[i:i+3]
-            for j in reversed(heads.get(key, [])[-64:]):
-                disp = i - j
-                if disp > 0x1000:
-                    break
-                l = 0
-                while l < 0x10110 and i + l < n and d[j + l] == d[i + l]:
-                    l += 1
-                if l > best_len:
-                    best_len, best_disp = l, disp
-            if best_len >= 3:
-                flags |= 0x80 >> b
-                disp = best_disp - 1
-                if best_len <= 0x10:
-                    out += bytes([((best_len - 1) << 4) | (disp >> 8), disp & 0xFF])
-                elif best_len <= 0x110:
-                    l = best_len - 0x11
-                    out += bytes([l >> 4, ((l & 0xF) << 4) | (disp >> 8), disp & 0xFF])
-                else:
-                    l = best_len - 0x111
-                    out += bytes([0x10 | (l >> 12), (l >> 4) & 0xFF, ((l & 0xF) << 4) | (disp >> 8), disp & 0xFF])
-                step = best_len
-            else:
-                out.append(d[i]); step = 1
-            for k in range(i, i + step):
-                heads.setdefault(d[k:k+3], []).append(k)
-            i += step
-        out[flag_pos] = flags
-    return bytes(out)
-
-
-# --- DARC ---------------------------------------------------------------------------------------
-
 def darc_files(d):
     """Return {path: (offset, size)} of the files in a DARC archive."""
     assert d[:4] == b"darc"

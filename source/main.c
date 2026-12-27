@@ -26,6 +26,7 @@ static const int counts[NUM_OPTIONS] = { [OPT_WALKCOIN] = 4, [OPT_SPEED] = 3, [O
                                          [OPT_LOWBAT] = 2 };
 
 static int values[NUM_OPTIONS];
+static int saved[NUM_OPTIONS];  // as last saved: rows that differ are marked
 
 #include "lang.h"
 static const Lang *L = &english;  // by the system language, set at start
@@ -63,14 +64,14 @@ static void loadConfig(void)
     fclose(f);
 }
 
-static bool saveConfig(void)
+static bool saveConfig(u32 hash)
 {
     mkdir("sdmc:/3ds", 0777);
     FILE *f = fopen(CFG_PATH, "w");
     if (!f) return false;
     fprintf(f, "v3");
     for (int i = 0; i < NUM_OPTIONS; i++) fprintf(f, " %d", values[i]);
-    fprintf(f, "\npatches %08lx\n", (unsigned long)patchHash);
+    fprintf(f, "\npatches %08lx\n", (unsigned long)hash);
     return fclose(f) == 0;
 }
 
@@ -195,8 +196,6 @@ static bool appendFile(FILE *out, const char *src)
 
 static bool installCode(void)
 {
-    remove(TITLE_DIR "/code.ips");
-    remove(TITLE_DIR "/exheader.bin");
     const char *parts[6];  // one for each line below
     int n = 0;
     if (values[OPT_PERCENT]) parts[n++] = "romfs:/code/percent.ips";
@@ -213,12 +212,7 @@ static bool installCode(void)
     for (int i = 0; i < n; i++) ok = ok && appendFile(f, parts[i]);
     ok = ok && fwrite("EOF", 1, 3, f) == 3;
     if (fclose(f) != 0) ok = false;
-    ok = ok && copyFile("romfs:/exheader.bin", TITLE_DIR "/exheader.bin");
-    if (!ok) {  // a cut-off code.ips can jump into code that isn't there: the HOME Menu would crash at boot
-        remove(TITLE_DIR "/code.ips");
-        remove(TITLE_DIR "/exheader.bin");
-    }
-    return ok;
+    return ok && copyFile("romfs:/exheader.bin", TITLE_DIR "/exheader.bin");
 }
 
 static bool installHud(void)
@@ -273,25 +267,34 @@ static bool installMessages(bool install)
     return ok;
 }
 
+// Only our own files are removed; anything else in the folder is left alone.
+static void removePatches(void)
+{
+    remove(TITLE_DIR "/code.ips");
+    remove(TITLE_DIR "/exheader.bin");
+    remove(ROMFS_DIR "/hud_LZ.bin");
+    remove(ROMFS_DIR "/font/Hud_JP.bcfnt");
+    installMessages(false);
+}
+
 static bool install(void)
 {
     mkdir("sdmc:/luma", 0777);
     mkdir("sdmc:/luma/titles", 0777);
     mkdir(TITLE_DIR, 0777);
+    removePatches();
     bool ok = installCode();
-
-    // Only our own files are removed; anything else in the folder is left alone.
-    remove(ROMFS_DIR "/hud_LZ.bin");
-    remove(ROMFS_DIR "/font/Hud_JP.bcfnt");
-    bool romfs = values[OPT_PERCENT] || values[OPT_LOWBAT] || values[OPT_CLOCK] == 2 || values[OPT_ZERO] || values[OPT_DATE] || values[OPT_WALKCOIN] || values[OPT_SPEED];
+    bool romfs = values[OPT_PERCENT] || values[OPT_CLOCK] == 2 || values[OPT_ZERO] || values[OPT_DATE] || values[OPT_WALKCOIN] || values[OPT_SPEED];
     if (romfs) {
         mkdir(ROMFS_DIR, 0777);
         mkdir(ROMFS_DIR "/font", 0777);
         ok &= writeFile(ROMFS_DIR "/font/Hud_JP.bcfnt", fontData, fontSize);
         ok &= installHud();
+        ok &= installMessages(true);
     }
-    ok &= installMessages(romfs);
-    return saveConfig() && ok;
+    // Half a patch can crash the HOME Menu at boot (a cut-off code.ips jumps into code that isn't there).
+    if (!ok) removePatches();
+    return saveConfig(ok ? patchHash : 0) && ok;  // hash 0: ask to reapply next start
 }
 
 
@@ -301,6 +304,14 @@ static bool install(void)
 
 #define RGBA(v, a) C2D_Color32(((v) >> 16) & 0xff, ((v) >> 8) & 0xff, (v) & 0xff, a)
 #define RGB(v)     RGBA(v, 0xff)
+// Text colours, darkened where small text sat under about 4.5:1 on the cream screens.
+#define C_INK    RGB(0x615A4B)  // option names, panel facts
+#define C_MUTED  RGB(0x6E6650)  // help, region line, values that are off, neutral status
+#define C_ACCENT RGB(0x1C93C2)  // title, values that are on, update news
+#define C_OK     RGB(0x2E7D46)
+#define C_WARN   RGB(0xA65A0C)
+#define C_ERR    RGB(0xC42A18)
+#define C_TAG    RGB(0x3F7F98)  // the Option/Setting tags behind white text
 #define TEXT_BOOST 1.4f  // the scales below are for the system font at this boost
 #define T_TITLE 0.78f
 #define T_TAB   0.6f
@@ -529,6 +540,7 @@ static void hudPart(int i, int sx, int sw, int x, int y, float scaleX)
 static char netLabels[NET_MODES][48] = { "Internet", "StreetPass", "Local", "Enabled", "Disabled" };
 static char weekNames[7][24] = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" };
 static char dateFormat[32] = "%d/%M (%w)";
+static char hourFormat[16] = "%I";
 
 static void utf16ToUtf8(char *out, size_t n, const uint16_t *in)
 {
@@ -551,6 +563,7 @@ static void readHomeTexts(void)
     for (int i = 0; m && i < 7; i++)
         if (msbtText(m, size, weeks[i], u, 48) > 0) utf16ToUtf8(weekNames[i], sizeof weekNames[i], u);
     if (m && msbtText(m, size, "lau_date", u, 48) > 0) utf16ToUtf8(dateFormat, sizeof dateFormat, u);
+    if (m && msbtText(m, size, "lau_hours", u, 48) > 0) utf16ToUtf8(hourFormat, sizeof hourFormat, u);
     free(m);
     free(raw);
 }
@@ -605,8 +618,19 @@ static void formatDate(char *out, size_t n, const struct tm *t, int mode)
 {
     char fmt[32];
     snprintf(fmt, sizeof fmt, "%s", mode == 2 ? "%w" : mode == 3 ? "" : dateFormat);
-    char *cut = strstr(fmt, " (");
-    if (mode == 1 && cut) *cut = 0;
+    // No weekday, as date_format() in patches/gen_patches.py: drop " (%w)", or "%w" with its comma and spaces.
+    for (char *w; mode == 1 && (w = strstr(fmt, "%w"));) {
+        char *from = w, *to = w + 2;
+        if (w > fmt && w[-1] == '(' && *to == ')') {
+            for (from--, to++; from > fmt && from[-1] == ' '; from--) {}
+        } else {
+            if (*to == ',') to++;
+            while (*to == ' ') to++;
+        }
+        memmove(from, to, strlen(to) + 1);
+    }
+    for (size_t len = strlen(fmt); mode == 1 && len && fmt[len - 1] == ' ';) fmt[--len] = 0;
+    if (mode == 1) memmove(fmt, fmt + strspn(fmt, " "), strlen(fmt + strspn(fmt, " ")) + 1);
     size_t k = 0;
     for (const char *f = fmt; *f && k + 1 < n; f++) {
         if (*f == '%' && f[1] == 'w') {
@@ -725,7 +749,9 @@ static void drawStatusBar(void)
     formatDate(date, sizeof date, t, values[OPT_DATE]);
     int h = t->tm_hour;
     if (values[OPT_CLOCK]) h = h % 12 ? h % 12 : 12;
-    snprintf(hour, sizeof hour, values[OPT_ZERO] == 2 ? "%d" : "%02d", h);
+    // By default the language's own format: %I is "09", %H is "9" (patches/gen_patches.py, hours_format).
+    bool pad = values[OPT_ZERO] == 1 || (values[OPT_ZERO] == 0 && !strstr(hourFormat, "%H"));
+    snprintf(hour, sizeof hour, pad ? "%02d" : "%d", h);
     // The battery % patch writes "  82%", " 100%" or " Error" after the minutes.
     char battery[8] = "";
     if (values[OPT_PERCENT])
@@ -793,7 +819,7 @@ static void drawTop(int cursor, const char *status, u32 statusColor)
 {
     C2D_DrawRectangle(0, 0, 0, 400, 240, RGB(0xF2EBB2), RGB(0xF2EBB2), RGB(0xF2E9A3), RGB(0xF2E9A3));
     if (hudReady) drawStatusBar();
-    textMid("Menu Tweaks", 200, 37 - lineHeight(T_TITLE) / 2, lineHeight(T_TITLE), T_TITLE, RGB(0x1C93C2), C2D_AlignCenter);
+    textMid("Menu Tweaks", 200, 37 - lineHeight(T_TITLE) / 2, lineHeight(T_TITLE), T_TITLE, C_ACCENT, C2D_AlignCenter);
     for (float x = 18; x <= 382; x += 8) C2D_DrawCircleSolid(x, 57, 0, 1.4f, RGB(0xB0A66E));
 
     // The panel: what is selected, as tag rows, and what it does.
@@ -803,18 +829,33 @@ static void drawTop(int cursor, const char *status, u32 statusColor)
     const char *facts[] = { L->names[cursor], L->choices[cursor][values[cursor]] };
     float tagW = 76, y = py + 18;
     for (int i = 0; i < 2; i++, y += 26) {
-        fillRound(px + 18, y, tagW, 20, 5, ALL, RGB(0x609CB4));
+        fillRound(px + 18, y, tagW, 20, 5, ALL, C_TAG);
         textMid(tags[i], px + 18 + tagW / 2, y, 20, T_TAG, RGB(0xFFFFFF), C2D_AlignCenter);
-        textMid(facts[i], px + 18 + tagW + 10, y, 20, fit(facts[i], T_SMALL, pw - 46 - tagW), RGB(0x615A4B), 0);
+        textMid(facts[i], px + 18 + tagW + 10, y, 20, fit(facts[i], T_SMALL, pw - 46 - tagW), C_INK, 0);
     }
     C2D_Text t;
     C2D_TextParse(&t, textBuf, L->help[cursor]);
     C2D_TextOptimize(&t);
     C2D_DrawText(&t, C2D_WithColor | C2D_WordWrap, px + 18, y + 6, 0, T_SMALL * TEXT_BOOST, T_SMALL * TEXT_BOOST,
-                 RGB(0x8C8466), pw - 36);
-    text(regionName, 17, 212, T_SMALL, RGB(0x8C8466), 0);
+                 C_MUTED, pw - 36);
+    text(regionName, 17, 212, T_SMALL, C_MUTED, 0);
     float statusW = 366 - textWidth(regionName, T_SMALL) - 12;
     textMid(status, 383, 212 - 1, lineHeight(T_SMALL), fit(status, T_SMALL, statusW), statusColor, C2D_AlignRight);
+}
+
+static bool supported;  // this console's HOME Menu can be patched; if not, X only removes the patches
+
+// The code patches are for HOME Menu 11.17: title version 29.x (its exheader's remaster version). Its layout
+// and font can stay the same across versions, so they alone don't prove the code matches. If the version
+// can't be read, the layout and font check decides, as before.
+static bool homeCodeMatches(void)
+{
+    u64 tid = 0x0004003000009802ULL;
+    AM_TitleEntry e;
+    if (R_FAILED(amInit())) return true;
+    bool ok = R_FAILED(AM_GetTitleInfo(MEDIATYPE_NAND, 1, &tid, &e)) || e.version >> 10 == 29;
+    amExit();
+    return ok;
 }
 
 static void drawBottom(int cursor)
@@ -831,14 +872,18 @@ static void drawBottom(int cursor)
         Stop face[] = { { 0, RGB(0xFEFCF4) }, { 1, RGB(0xEEEBDF) } };
         fillShape(ROW_X - 1, y - 1, ROW_W + 2, ROW_H + 2.5f, 9, ALL, edge, 2);
         fillShape(ROW_X, y, ROW_W, ROW_H, 8, ALL, face, 2);
-        textMid(L->names[i], ROW_X + 9, y, ROW_H, fit(L->names[i], T_ROW, ROW_W / 2 - 13), RGB(0x615A4B), 0);
+        textMid(L->names[i], ROW_X + 9, y, ROW_H, fit(L->names[i], T_ROW, ROW_W / 2 - 13), C_INK, 0);
         // The value in the right half: tap its left side to go back, its right side to go on.
         float vx = ROW_X + ROW_W / 2, vw = ROW_W / 2 - 6;
-        textMid("<", vx, y, ROW_H, T_ROW, RGB(0xB1A96D), 0);
-        textMid(">", vx + vw, y, ROW_H, T_ROW, RGB(0xB1A96D), C2D_AlignRight);
+        textMid("<", vx, y, ROW_H, T_ROW, C_MUTED, 0);
+        textMid(">", vx + vw, y, ROW_H, T_ROW, C_MUTED, C2D_AlignRight);
         const char *value = L->choices[i][values[i]];
-        textMid(value, vx + vw / 2, y, ROW_H, fit(value, T_ROW, vw - 2 * textWidth("<", T_ROW) - 8),
-                values[i] ? RGB(0x1C93C2) : RGB(0x8C8466), C2D_AlignCenter);
+        float scale = fit(value, T_ROW, vw - 2 * textWidth("<", T_ROW) - 8);
+        textMid(value, vx + vw / 2, y, ROW_H, scale, values[i] ? C_ACCENT : C_MUTED, C2D_AlignCenter);
+        if (values[i] != saved[i]) {  // changed since the last save: underlined
+            float w = textWidth(value, scale);
+            C2D_DrawRectangle(vx + (vw - w) / 2, y + ROW_H - 5, 0, w, 2, C_WARN, C_WARN, C_WARN, C_WARN);
+        }
         if (i == cursor) drawFocus(ROW_X, y, ROW_W, ROW_H, 8);
     }
     unclip();
@@ -851,7 +896,7 @@ static void drawBottom(int cursor)
     fillRound(297, thumbY, 8, thumbH, 4, ALL, RGB(0xFBF9F0));
 
     drawTab(0, 126, TOP_RIGHT, L->quit, "START", false);
-    drawTab(170, 150, TOP_LEFT, L->save, "\xEE\x80\x82", true);  // U+E002: the X button
+    drawTab(170, 150, TOP_LEFT, supported ? L->save : L->removeTab, "\xEE\x80\x82", true);  // U+E002: the X button
 }
 
 static void draw(C3D_RenderTarget *top, C3D_RenderTarget *bottom, int cursor, const char *status, u32 statusColor)
@@ -865,6 +910,16 @@ static void draw(C3D_RenderTarget *top, C3D_RenderTarget *bottom, int cursor, co
     C2D_SceneBegin(bottom);
     drawBottom(cursor);
     C3D_FrameEnd(0);
+}
+
+// "29pm 100%" pushes the clock 20 px left, into a full-length date.
+static bool ampmClash(void) { return values[OPT_CLOCK] == 2 && values[OPT_DATE] == 0; }
+
+// The status line while there are unsaved changes.
+static void showUnsaved(const char **status, u32 *color)
+{
+    *status = ampmClash() ? L->ampmDate : L->notSaved;
+    *color = ampmClash() ? C_ERR : C_MUTED;
 }
 
 static void change(int i, int step)
@@ -887,7 +942,7 @@ static void showDownload(int percent)
 {
     char s[96];
     snprintf(s, sizeof s, "%s %d%%", L->updating, percent);
-    draw(topTarget, bottomTarget, drawCursor, s, RGB(0x8C8466));
+    draw(topTarget, bottomTarget, drawCursor, s, C_MUTED);
 }
 
 int main(int argc, char **argv)
@@ -918,8 +973,8 @@ int main(int argc, char **argv)
 
     u8 region = 0xFF;
     CFGU_SecureInfoGetRegion(&region);
-    snprintf(regionName, sizeof regionName, "%s  v" APP_VERSION, region < 7 ? L->regions[region] : L->unknownRegion);
-    bool supported = region == CFG_REGION_EUR;
+    snprintf(regionName, sizeof regionName, "%s, v" APP_VERSION, region < 7 ? L->regions[region] : L->unknownRegion);
+    supported = region == CFG_REGION_EUR;
 
     // The HOME Menu's own files, read from the console: the app ships only our changes to them.
     Result homeRc = supported ? openHome() : 0;
@@ -935,36 +990,35 @@ int main(int argc, char **argv)
                        : region == CFG_REGION_USA ? L->usSoon
                        : !supported ? L->euOnly
                        : !home ? cantRead
-                       : !hudBase || !fontData ? L->badVersion : "";
-    supported = supported && hudBase && fontData;
+                       : !hudBase || !fontData || !homeCodeMatches() ? L->badVersion : "";
+    supported = supported && hudBase && fontData && status[0] == 0;
     hudReady = supported && statusSpritesBuild(&sprites, hudBase, hudSize, fontData, fontSize) && hudAtlas();
 
     loadConfig();
+    memcpy(saved, values, sizeof saved);
     int cursor = 0;
-    u32 statusColor = supported ? RGB(0x8C8466) : RGB(0xE0301A);
+    u32 statusColor = supported ? C_MUTED : C_ERR;
     // Installed patches from another version of this app: ask to install this version's.
     bool anyOn = false;
     for (int i = 0; i < NUM_OPTIONS; i++) anyOn |= values[i] != 0;
-    if (supported && anyOn && installedHash != patchHash) { status = L->patchesChanged; statusColor = RGB(0xE07B1A); }
+    if (supported && anyOn && installedHash != patchHash) { status = L->patchesChanged; statusColor = C_WARN; }
     static char updateMsg[128];
     bool updateShown = false;
     topTarget = top, bottomTarget = bottom;
     touchPosition start = { 0 }, last = { 0 };
-    bool dragging = false;
+    bool dragging = false, dirty = false, quitArmed = false;
 
     while (aptMainLoop()) {
         if (osGetTime() - lastRead >= 1000) { readLive(); lastRead = osGetTime(); }
         // A newer release: say so once, unless something more pressing is on the status line.
         if (upd.state == UPD_AVAILABLE && !updateShown && (!*status || status == L->patchesChanged)) {
             snprintf(updateMsg, sizeof updateMsg, L->updateFound, upd.version);
-            status = updateMsg; statusColor = RGB(0x1C93C2);
+            status = updateMsg; statusColor = C_ACCENT;
             updateShown = true;
         }
         hidScanInput();
         u32 k = hidKeysDown(), held = hidKeysHeld(), up = hidKeysUp();
-        if (k & KEY_START) break;
-
-        bool save = k & KEY_X, quit = false;
+        bool save = k & KEY_X, quit = k & KEY_START;
         int step = (k & (KEY_RIGHT | KEY_A)) ? 1 : (k & KEY_LEFT) ? -1 : 0;
         touchPosition t;
         hidTouchRead(&t);
@@ -978,7 +1032,7 @@ int main(int argc, char **argv)
         if ((up & KEY_TOUCH) && !dragging) {
             t = last;
             if (t.py >= 209) {
-                quit = t.px < 126;
+                quit |= t.px < 126;
                 save = t.px >= 170;
             } else if (t.py > listTop + 4 && t.py < LIST_BOTTOM - 4) {
                 for (int i = 0; i < NUM_OPTIONS; i++) {
@@ -989,20 +1043,27 @@ int main(int argc, char **argv)
                 }
             }
         }
-        if (quit) break;
+        if (quit) {
+            if (!dirty || quitArmed) break;
+            quitArmed = true;
+            status = L->quitAgain; statusColor = C_WARN;
+        } else if (quitArmed && ((k & ~KEY_TOUCH) || (up & KEY_TOUCH))) {  // a touch counts once released
+            quitArmed = false;
+            showUnsaved(&status, &statusColor);
+        }
         if ((k & KEY_Y) && upd.state == UPD_AVAILABLE) {
             drawCursor = cursor;
             const char *path = !upd.cia && argc > 0 && !strncmp(argv[0], "sdmc:", 5) ? argv[0] : "sdmc:/3ds/menu-tweaks.3dsx";
             showDownload(0);
             if (!updInstall(path, showDownload)) {
-                status = L->updateFailed; statusColor = RGB(0xE0301A);
+                status = L->updateFailed; statusColor = C_ERR;
             } else if (upd.cia) {
-                draw(top, bottom, cursor, L->updatedRestart, RGB(0x3FA65A));
+                draw(top, bottom, cursor, L->updatedRestart, C_OK);
                 updRelaunch();
                 while (aptMainLoop()) gspWaitForVBlank();
                 break;
             } else {
-                status = L->updatedAgain; statusColor = RGB(0x3FA65A);
+                status = L->updatedAgain; statusColor = C_OK;
                 upd.state = UPD_NONE;
             }
         }
@@ -1011,26 +1072,32 @@ int main(int argc, char **argv)
         if (step && supported) {
             change(cursor, step);
             reveal(cursor);
-            status = L->notSaved; statusColor = RGB(0x8C8466);
+            dirty = memcmp(values, saved, sizeof saved) != 0;  // stepping back to the saved value is not a change
+            if (dirty) showUnsaved(&status, &statusColor);
+            else status = "", statusColor = C_MUTED;
         }
         if (save && !supported) {
-            // nothing to do: the status already says why
-        } else if (save && values[OPT_CLOCK] == 2 && values[OPT_DATE] == 0) {
-            // "29pm 100%" pushes the clock 20 px left, into a full-length date.
-            status = L->ampmDate; statusColor = RGB(0xE0301A);
+            // An earlier install stays on the SD card, so let it be removed. The choices are kept.
+            removePatches();
+            bool ok = saveConfig(0);
+            status = ok ? L->removed : L->writeFailed; statusColor = ok ? C_OK : C_ERR;
+        } else if (save && ampmClash()) {
+            status = L->ampmDate; statusColor = C_ERR;
         } else if (save) {
-            draw(top, bottom, cursor, L->saving, RGB(0x8C8466));
+            draw(top, bottom, cursor, L->saving, C_MUTED);
             if (!install()) {
-                status = L->writeFailed; statusColor = RGB(0xE0301A);
+                status = L->writeFailed; statusColor = C_ERR;
             } else if (R_SUCCEEDED(ptmSysmInit())) {
                 // Changes apply once the HOME Menu reloads. ptm:sysm reboots right away (Luma allows it).
-                draw(top, bottom, cursor, L->restarting, RGB(0x3FA65A));
+                draw(top, bottom, cursor, L->restarting, C_OK);
                 PTMSYSM_RebootAsync(0);
                 ptmSysmExit();
                 while (aptMainLoop()) gspWaitForVBlank();
                 break;
             } else {
-                status = L->restartYourself; statusColor = RGB(0x3FA65A);
+                status = L->restartYourself; statusColor = C_OK;
+                dirty = false;
+                memcpy(saved, values, sizeof saved);
             }
         }
         draw(top, bottom, cursor, status, statusColor);

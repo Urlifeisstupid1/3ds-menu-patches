@@ -17,7 +17,7 @@ _start:
 
     cmp r5, 1    ; if update was forced (eg. after suspend/sleep)
     moveq r0, 0  ; force battery level update
-    movne r0, 30 ; otherwise cache 30 calls - called every second
+    movne r0, 10 ; otherwise cache 10 calls (called every second), as the % text
     load r7, BatteryCachePtr
     bl getBatteryLevel
 

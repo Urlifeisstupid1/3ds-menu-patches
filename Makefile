@@ -143,7 +143,7 @@ export INCLUDE	:=	$(foreach dir,$(INCLUDES),-I$(CURDIR)/$(dir)) \
 
 export LIBPATHS	:=	$(foreach dir,$(LIBDIRS),-L$(dir)/lib)
 
-export _3DSXDEPS	:=	$(if $(NO_SMDH),,$(OUTPUT).smdh)
+export _3DSXDEPS	:=	$(if $(NO_SMDH),,$(OUTPUT).smdh) $(shell find $(CURDIR)/$(ROMFS) -type f)  # repack when romfs/ changes
 
 ifeq ($(strip $(ICON)),)
 	icons := $(wildcard *.png)
@@ -204,7 +204,7 @@ CIA_PRODUCT	:=	CTR-H-MTWK
 
 cia: $(TARGET).cia
 
-$(TARGET).cia: $(TARGET).elf meta/app.rsf meta/icon.png meta/banner.cgfx meta/banner.wav
+$(TARGET).cia: $(TARGET).elf meta/app.rsf meta/icon.png meta/banner.cgfx meta/banner.wav $(shell find $(ROMFS) -type f)
 	@mkdir -p $(BUILD)
 	bannertool makebanner -ci meta/banner.cgfx -a meta/banner.wav -o $(BUILD)/banner.bnr
 	bannertool makesmdh -s "$(APP_TITLE)" -l "$(APP_DESCRIPTION)" -p "$(APP_AUTHOR)" -i meta/icon.png -o $(BUILD)/icon.icn
@@ -214,7 +214,7 @@ $(TARGET).cia: $(TARGET).elf meta/app.rsf meta/icon.png meta/banner.cgfx meta/ba
 		-DAPP_ROMFS="$(ROMFS)" -DAPP_CATEGORY=Application -DAPP_USE_ON_SD=true -DAPP_ENCRYPTED=false \
 		-DAPP_MEMORY_TYPE=Application -DAPP_SYSTEM_MODE=64MB -DAPP_SYSTEM_MODE_EXT=Legacy \
 		-DAPP_CPU_SPEED=268MHz -DAPP_ENABLE_L2_CACHE=false -DAPP_VERSION_MAJOR=$(VERSION_MAJOR)
-	python3 meta/setver.py $@ $(VERSION_MAJOR) $(VERSION_MINOR) $(VERSION_MICRO)
+	python3 meta/setver.py $@ $(VERSION_MAJOR) $(VERSION_MINOR) $(VERSION_MICRO) || { rm -f $@; false; }
 
 #---------------------------------------------------------------------------------
 else

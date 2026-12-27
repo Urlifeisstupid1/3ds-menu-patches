@@ -1,6 +1,6 @@
 # Menu Tweaks
 
-> **⚠️ Europe only.** Menu Tweaks works only on **European (EUR) 3DS consoles** running system version **11.17**.
+> **Europe only.** Menu Tweaks works only on **European (EUR) 3DS consoles** running system version **11.17**.
 > It won't change anything on US, Japanese or other consoles. US support is in progress; for Japanese, see
 > [Help wanted: Japanese version](#help-wanted-japanese-version).
 
@@ -27,8 +27,6 @@ Tweaks:
 
 Installing any of these also fixes the missing gap between the date and the clock (`(Sun)23:29`) that
 the battery % layout caused.
-
-![Screenshot](https://github.com/R-YaTian/3ds-battery-patches/blob/master/doc/screenshot.png?raw=true)
 
 ### Requirements
 

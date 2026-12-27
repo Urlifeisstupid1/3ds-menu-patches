@@ -12,6 +12,7 @@ typedef struct {
     const char *cantRead, *badVersion, *japan, *usSoon, *euOnly;
     const char *regions[7], *unknownRegion;  // CFG_REGION_JPN .. CFG_REGION_TWN
     const char *updateFound, *updating, *updateFailed, *updatedRestart, *updatedAgain, *patchesChanged;
+    const char *quitAgain, *removeTab, *removed;
 } Lang;
 
 static const Lang english = {
@@ -62,6 +63,9 @@ static const Lang english = {
     "Updated. Restarting...",
     "Updated. Start Menu Tweaks again.",
     "The patches changed: press X to reapply.",
+    "Not saved. Press START again to quit.",
+    "Remove patches",
+    "Patches removed. Restart the 3DS.",
 };
 
 static const Lang french = {
@@ -112,6 +116,9 @@ static const Lang french = {
     "Mis à jour. Redémarrage...",
     "Mis à jour. Relancez Menu Tweaks.",
     "Les patchs ont changé : X pour les réappliquer.",
+    "Non enregistré. START à nouveau pour quitter.",
+    "Retirer les patchs",
+    "Patchs retirés. Redémarrez la 3DS.",
 };
 
 static const Lang german = {
@@ -162,6 +169,9 @@ static const Lang german = {
     "Aktualisiert. Neustart...",
     "Aktualisiert. Menu Tweaks neu starten.",
     "Die Patches haben sich geändert: X zum erneuten Anwenden.",
+    "Nicht gespeichert. Nochmal START zum Beenden.",
+    "Patches entfernen",
+    "Patches entfernt. 3DS neu starten.",
 };
 
 static const Lang italian = {
@@ -212,6 +222,9 @@ static const Lang italian = {
     "Aggiornato. Riavvio...",
     "Aggiornato. Riavvia Menu Tweaks.",
     "Le patch sono cambiate: X per riapplicarle.",
+    "Non salvato. Premi di nuovo START per uscire.",
+    "Rimuovi le patch",
+    "Patch rimosse. Riavvia il 3DS.",
 };
 
 static const Lang spanish = {
@@ -262,6 +275,9 @@ static const Lang spanish = {
     "Actualizado. Reiniciando...",
     "Actualizado. Vuelve a abrir Menu Tweaks.",
     "Los parches han cambiado: X para aplicarlos de nuevo.",
+    "Sin guardar. Pulsa START otra vez para salir.",
+    "Quitar parches",
+    "Parches quitados. Reinicia la 3DS.",
 };
 
 static const Lang dutch = {
@@ -312,6 +328,9 @@ static const Lang dutch = {
     "Bijgewerkt. Herstarten...",
     "Bijgewerkt. Start Menu Tweaks opnieuw.",
     "De patches zijn veranderd: X om ze opnieuw toe te passen.",
+    "Niet opgeslagen. Nogmaals START om te stoppen.",
+    "Patches verwijderen",
+    "Patches verwijderd. Herstart de 3DS.",
 };
 
 static const Lang portuguese = {
@@ -362,6 +381,9 @@ static const Lang portuguese = {
     "Atualizado. A reiniciar...",
     "Atualizado. Abre o Menu Tweaks outra vez.",
     "Os patches mudaram: X para os voltar a aplicar.",
+    "Não guardado. Prime START outra vez para sair.",
+    "Remover patches",
+    "Patches removidos. Reinicia a 3DS.",
 };
 
 static const Lang russian = {
@@ -412,6 +434,9 @@ static const Lang russian = {
     "Обновлено. Перезапуск...",
     "Обновлено. Запустите Menu Tweaks снова.",
     "Патчи изменились: X — применить заново.",
+    "Не сохранено. START ещё раз — выйти.",
+    "Удалить патчи",
+    "Патчи удалены. Перезапустите 3DS.",
 };
 
 // By CFG_LANGUAGE_*: the EU HOME Menu's languages; others get English.

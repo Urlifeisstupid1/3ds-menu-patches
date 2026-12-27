@@ -145,6 +145,8 @@ static bool updInstall(const char *path, void (*progress)(int))
         curl_easy_setopt(c, CURLOPT_WRITEDATA, &s);
         curl_easy_setopt(c, CURLOPT_XFERINFOFUNCTION, updProgress);
         curl_easy_setopt(c, CURLOPT_XFERINFODATA, &s);
+        curl_easy_setopt(c, CURLOPT_LOW_SPEED_LIMIT, 1L);  // give up after 30 s with no data (Wi-Fi gone)
+        curl_easy_setopt(c, CURLOPT_LOW_SPEED_TIME, 30L);
         ok = curl_easy_perform(c) == CURLE_OK;
         curl_easy_cleanup(c);
     }

@@ -2,7 +2,7 @@
 .create "charger.bin", 0
 
 ; On the charger: expire the battery readings that "25% per bar" (icon) and Low battery (lowbat) keep for
-; 30 calls. Neither is called while charging, so after unplugging they showed the reading from before it
+; 10 calls. Neither is called while charging, so after unplugging they showed the reading from before it
 ; plugged in (a red, blinking bar at 7%). Hooked over a nop at 0xEF5AC, in the HOME Menu's charger path
 ; just before a call: r0-r3 are free. A counter of 0xFFFF passes any cache count (getbatterylevel.s).
 

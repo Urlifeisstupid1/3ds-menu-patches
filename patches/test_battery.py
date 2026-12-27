@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Runs src/getbatterylevel.s in a CPU emulator with fake system calls. Needs armips on PATH and unicorn (pip)."""
+"""Runs src/getbatterylevel.s and src/statusbatteryicon.s in a CPU emulator with fake system calls.
+Needs armips on PATH and unicorn (pip)."""
 import os, struct, subprocess, sys, tempfile
 from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM, UC_HOOK_INTR
 from unicorn.arm_const import *
@@ -24,16 +25,25 @@ with tempfile.TemporaryDirectory() as d:
     if subprocess.call(["armips", "t.s"], cwd=d) != 0:
         sys.exit(1)
     body = bytearray(open(os.path.join(d, "t.bin"), "rb").read())
-i = body.find(struct.pack("<I", 0xdead0000))
-struct.pack_into("<I", body, i, SRV)
+    # it includes "src/getbatterylevel.s" relative to patches/, and writes its .bin there
+    if subprocess.call(["armips", "src/statusbatteryicon.s", "-root", HERE], cwd=d) != 0:
+        sys.exit(1)
+    icon = bytearray(open(os.path.join(HERE, "statusbatteryicon.bin"), "rb").read())
+    os.remove(os.path.join(HERE, "statusbatteryicon.bin"))
+for b in (body, icon):
+    for k in range(0, len(b), 4):
+        w = struct.unpack_from("<I", b, k)[0]
+        if w in (0xdead0000, 0xdead0001):
+            struct.pack_into("<I", b, k, SRV if w == 0xdead0000 else CACHE)
 
 
-def run(word, calls, srv_ok=True, level=26, level_ok=True):
-    """Calls getBatteryLevel(r0 = calls, r7 -> cache word); returns (r0, new cache word, svcs made)."""
+def run(word, calls, srv_ok=True, level=26, level_ok=True, code=body, r5=0):
+    """Calls getBatteryLevel(r0 = calls, r7 -> cache word), or with code=icon the icon tweak (r5 = forced);
+    returns (r0, new cache word, svcs made)."""
     mu = Uc(UC_ARCH_ARM, UC_MODE_ARM)
     for base in (CODE, STACK - 0x10000, TLS, STOP):
         mu.mem_map(base, 0x10000)
-    mu.mem_write(CODE, bytes(body))
+    mu.mem_write(CODE, bytes(code))
     mu.mem_write(SRV, struct.pack("<I", 0x1111))
     mu.mem_write(CACHE, struct.pack("<I", word))
     svcs = []
@@ -58,6 +68,7 @@ def run(word, calls, srv_ok=True, level=26, level_ok=True):
     mu.reg_write(UC_ARM_REG_SP, STACK)
     mu.reg_write(UC_ARM_REG_R0, calls)
     mu.reg_write(UC_ARM_REG_R7, CACHE)
+    mu.reg_write(UC_ARM_REG_R5, r5)
     mu.reg_write(UC_ARM_REG_LR, STOP)
     mu.emu_start(CODE, STOP, count=10000)
     out = struct.unpack("<I", mu.mem_read(CACHE, 4))[0]
@@ -89,4 +100,11 @@ assert r == 26 and cached(w) == 26 and s == [0x32, 0x32, 0x23], (r, hex(w), s)
 # nothing cached yet and the read fails: 0, never junk
 r, w, s = run(0, 0, srv_ok=False)
 assert r == 0 and cached(w) == 0, (r, hex(w))
+# charger.s expires the cache with a counter of 0xFFFF: the next call reads again (stale 7% after unplugging)
+r, w, s = run((7 << 16) | 0xFFFF, 10, level=50)
+assert (r, w) == (50, 50 << 16), (r, hex(w))
+# "25% per bar": the level for each percentage at the limits (0 bars at 1%, 1 bar to 5%, then one per 25%)
+for pct, lvl in ((1, 0), (2, 1), (5, 1), (6, 2), (25, 2), (26, 3), (50, 3), (51, 4), (75, 4), (76, 5), (100, 5)):
+    r, _, _ = run(0, 0, level=pct, code=icon, r5=1)
+    assert r == lvl, (pct, r, lvl)
 print("battery ok")
