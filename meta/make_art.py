@@ -82,7 +82,7 @@ def antenna(d, x, y, s, bars):
 # --- Icon: a glossy battery on a cream tile -------------------------------------------------------
 N = 48 * SS
 icon = Image.new("RGBA", (N, N))
-tile = shape((N, N), lambda d: d.rounded_rectangle([0, 0, N - 1, N - 1], 10 * SS, fill=255))
+tile = Image.new("L", (N, N), 255)  # square: the icon format has no transparency, so round corners came out black
 paint(icon, tile, vgrad(N, N, CREAM_TOP, CREAM_BOTTOM))
 gloss = shape((N, N), lambda d: d.ellipse([-N * 0.3, -N * 0.75, N * 1.3, N * 0.42], fill=70))
 paint(icon, Image.composite(gloss, Image.new("L", (N, N)), tile), WHITE)
@@ -152,13 +152,16 @@ draws = [lambda d: battery(d, 7 * SS, 13 * SS, 23 * SS, 13 * SS, 4, 1.6 * SS),
 for part, draw in zip(CARDS, draws):
     put(part, card(draw))
 
-# The title, raised.
+# The title, raised: blue letters on a white outline, so it reads on light and dark themes alike.
 TW, TH = (TITLE[2] - TITLE[0]) * SS, (TITLE[3] - TITLE[1]) * SS
 title = Image.new("RGBA", (TW, TH))
-text = shape((TW, TH), lambda d: d.text((TW // 2, TH // 2 - 2 * SS), "Menu Tweaks",
-                                        font=ImageFont.truetype(BOLD, 29 * SS), anchor="mm", fill=255))
-shadow(title, text, (0, 5 * SS), 3 * SS, 110)
-extrude(title, text, 4 * SS, BLUE, BLUE_DARK, vgrad(TW, TH, WHITE, (215, 240, 255)))
+def title_mask(stroke):
+    return shape((TW, TH), lambda d: d.text((TW // 2, TH // 2 - 2 * SS), "Menu Tweaks", font=ImageFont.truetype(BOLD, 27 * SS),
+                                            anchor="mm", fill=255, stroke_width=stroke, stroke_fill=255))
+text, outline = title_mask(0), title_mask(3 * SS)
+shadow(title, outline, (0, 5 * SS), 3 * SS, 110)
+extrude(title, outline, 4 * SS, (205, 205, 205), (150, 150, 150), WHITE)
+paint(title, text, vgrad(TW, TH, BLUE, BLUE_DARK))
 put(TITLE, title)
 atlas.resize((256, 128), Image.LANCZOS).save(os.path.join(HERE, "banner.png"))
 

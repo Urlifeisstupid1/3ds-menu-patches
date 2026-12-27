@@ -12,11 +12,11 @@ CARD = 40  # card size in the picture, pixels
 SHOWN = 36  # card size on the banner (at the ring's middle depth), pixels
 TITLE = (0, 0, 256, 44)
 CARDS = [(2 + 42 * k, 46, 2 + 42 * k + CARD, 46 + CARD) for k in range(6)]  # battery, signal, pill, %, clock, steps
-# Each card's own orbit around the title: radius (units), tilt about x and roll about z (radians), turns per
-# loop (negative: the other way) and starting angle. Picked at random, then kept only if the card stays on
-# screen and never switches from behind the title to in front of it while over the text (check_orbits).
-ORBITS = [(12.53, -0.19, -0.10, 2, 0.0), (12.94, 0.18, 0.32, -1, 1.0), (12.38, 0.24, 0.15, 1, 2.1),
-          (12.69, -0.16, 0.36, -2, 3.3), (11.31, 0.21, -0.45, 2, 4.2), (11.12, 0.21, 0.46, -1, 5.3)]
+# Each card's orbit around the title: radius (units), tilt about x and roll about z (radians), turns per loop
+# (negative: the other way) and starting angle. All six share one ring, evenly spaced and at one speed, so
+# they never meet: the tilt takes the near half below the title, so cards never cover the name, and the
+# front copies keep near cards over far ones. check_orbits checks they stay on screen and off the text.
+ORBITS = [(12.0, 0.3, 0.0, 1, k * math.pi / 3) for k in range(6)]
 FRAMES = 3000              # one loop (50 s at 60 fps): a turn takes 25 or 50 s
 TITLE_SCALE = 0.8          # the title's size, so the orbits fit around it on screen
 

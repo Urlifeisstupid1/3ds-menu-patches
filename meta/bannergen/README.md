@@ -1,7 +1,7 @@
 # bannergen
 
 Builds the HOME Menu banner's 3D model, `meta/banner.cgfx`: icon cards orbiting the title
-on their own tilted orbits, over a background. It starts from the one-card model bannertool makes from
+on a tilted ring around it. It starts from the one-card model bannertool makes from
 `meta/banner.png`, and adds the bones, picture parts and a looping skeletal animation (`COMMON`, keyframed positions) from the
 layout in `meta/banner3d.py`. The result is committed, so building the CIA doesn't need any of this.
 
