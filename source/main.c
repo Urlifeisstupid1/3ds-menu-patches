@@ -328,7 +328,7 @@ static bool install(void)
 // Text colours, darkened where small text sat under about 4.5:1 on the cream screens.
 #define C_INK    RGB(0x615A4B)  // option names, panel facts
 #define C_MUTED  RGB(0x6E6650)  // help, region line, values that are off, neutral status
-#define C_ACCENT RGB(0x146F8E)  // title, values that are on, update news
+#define C_ACCENT RGB(0x1C93C2)  // title, values that are on, update news
 #define C_OK     RGB(0x2E7D46)
 #define C_WARN   RGB(0xA65A0C)
 #define C_ERR    RGB(0xC42A18)
@@ -896,7 +896,7 @@ static void drawTop(int cursor, const char *status, u32 statusColor)
     C2D_TextParse(&t, textBuf, L->help[cursor]);
     C2D_TextOptimize(&t);
     C2D_DrawText(&t, C2D_WithColor | C2D_WordWrap, px + 18, y + 6, 0, helpScale * TEXT_BOOST, helpScale * TEXT_BOOST,
-                 C_INK, pw - 36);
+                 C_MUTED, pw - 36);
     text(regionName, 17, 212, T_SMALL, C_MUTED, 0);
     float statusW = 366 - textWidth(regionName, T_SMALL) - 12;
     textMid(status, 383, 212 - 1, lineHeight(T_SMALL), fit(status, T_SMALL, statusW), statusColor, C2D_AlignRight);
