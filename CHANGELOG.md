@@ -11,10 +11,10 @@
 - **In-app updates:** when a new version is out, press Y (or tap the Update tab).
 - **Reapply popup:** after an update that changed the patches, the app offers to reapply them.
 - **Luma warning:** the app tells you when Luma's "Enable game patching" is off, and how to turn it on.
-- **Live preview:** the top screen shows the status bar as it will look, built from your console's own HOME Menu files, with its real network, StreetPass, steps and battery icons.
 - A new icon and a spinning 3D banner.
 
 ### Changed
+- **The preview** reads your console's own HOME Menu files and shows its real network, StreetPass, steps and battery icons, matched to a real console.
 - Options are listed left to right, in the order they appear on the status bar.
 - Changed settings are underlined, and "Not saved yet." shows until you save.
 - START asks again before quitting with unsaved changes.
@@ -23,7 +23,8 @@
 - FBI now shows the right version number (it showed 0.0.0).
 
 ### Fixed
-- The battery % no longer reads wrongly after unplugging the charger.
+- The battery icon updates right after unplugging the charger (it could stay wrong for up to 30 seconds).
+- A failed battery reading no longer makes the battery % show 100%.
 - A failed install no longer leaves half the patches behind, which could crash the HOME Menu at boot.
 - On a console that isn't supported, X removes any patches left from before.
 
