@@ -328,7 +328,7 @@ static bool install(void)
 // Text colours, darkened where small text sat under about 4.5:1 on the cream screens.
 #define C_INK    RGB(0x615A4B)  // option names, panel facts
 #define C_MUTED  RGB(0x6E6650)  // help, region line, values that are off, neutral status
-#define C_ACCENT RGB(0x1C93C2)  // title, values that are on, update news
+#define C_ACCENT RGB(0x146F8E)  // title, values that are on, update news
 #define C_OK     RGB(0x2E7D46)
 #define C_WARN   RGB(0xA65A0C)
 #define C_ERR    RGB(0xC42A18)
@@ -441,7 +441,8 @@ static float fit(const char *str, float scale, float maxW)
 static C2D_TextBuf measureBuf;
 static float fitWrapped(const char *str, float scale, float maxW, float maxH)
 {
-    for (int tries = 0; tries < 8; tries++, scale *= 0.93f) {
+    for (int tries = 0; tries < 8; tries++) {
+        if (tries) scale *= 0.93f;  // shrink only before a measurement, so the result is always measured
         char line[256] = "", next[256];
         int lines = 1;
         for (const char *w = str; *w;) {
@@ -894,7 +895,7 @@ static void drawTop(int cursor, const char *status, u32 statusColor)
     C2D_TextParse(&t, textBuf, L->help[cursor]);
     C2D_TextOptimize(&t);
     C2D_DrawText(&t, C2D_WithColor | C2D_WordWrap, px + 18, y + 6, 0, helpScale * TEXT_BOOST, helpScale * TEXT_BOOST,
-                 C_MUTED, pw - 36);
+                 C_INK, pw - 36);
     text(regionName, 17, 212, T_SMALL, C_MUTED, 0);
     float statusW = 366 - textWidth(regionName, T_SMALL) - 12;
     textMid(status, 383, 212 - 1, lineHeight(T_SMALL), fit(status, T_SMALL, statusW), statusColor, C2D_AlignRight);
@@ -936,7 +937,7 @@ static void drawBottom(int cursor)
         textMid(">", vx + vw, y, ROW_H, T_ROW, C_MUTED, C2D_AlignRight);
         const char *value = L->choices[i][values[i]];
         float scale = fit(value, T_ROW, vw - 2 * textWidth("<", T_ROW) - 8);
-        textMid(value, vx + vw / 2, y, ROW_H, scale, values[i] ? C_ACCENT : C_MUTED, C2D_AlignCenter);
+        textMid(value, vx + vw / 2, y, ROW_H, scale, values[i] && supported ? C_ACCENT : C_MUTED, C2D_AlignCenter);
         if (values[i] != saved[i]) {  // changed since the last save: underlined
             float w = textWidth(value, scale);
             C2D_DrawRectangle(vx + (vw - w) / 2, y + ROW_H - 5, 0, w, 2, C_WARN, C_WARN, C_WARN, C_WARN);
@@ -1008,7 +1009,7 @@ static bool ampmClash(void) { return values[OPT_CLOCK] == 2 && values[OPT_DATE] 
 static void showUnsaved(const char **status, u32 *color)
 {
     *status = ampmClash() ? L->ampmDate : L->notSaved;
-    *color = ampmClash() ? C_ERR : C_MUTED;
+    *color = ampmClash() ? C_ERR : C_WARN;
 }
 
 static void change(int i, int step)
@@ -1170,7 +1171,7 @@ int main(int argc, char **argv)
             reveal(cursor);
             dirty = memcmp(values, saved, sizeof saved) != 0;  // stepping back to the saved value is not a change
             if (dirty) showUnsaved(&status, &statusColor);
-            else status = "", statusColor = C_MUTED;
+            else if (status == L->notSaved || status == L->ampmDate) status = "", statusColor = C_MUTED;
         }
         if (save && !supported) {
             // An earlier install stays on the SD card, so let it be removed. The choices are kept.
