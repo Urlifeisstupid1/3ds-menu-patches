@@ -491,13 +491,14 @@ static void drawFocus(float x, float y, float w, float h, float r)
 }
 
 // A grey tab at the bottom of the bottom screen, with its key ("START" or a button glyph).
-static void drawTab(float x, float w, int corners, const char *label, const char *key, bool glyph)
+static void drawTab(float x, float w, int corners, const char *label, const char *key, bool glyph, bool blue)
 {
     const float y = 209, h = 31;
     fillRound(x - (corners & TOP_RIGHT ? 0 : 2), y - 2, w + 2, h + 2, 24, corners, RGBA(0x000000, 0x30));
     fillRound(x, y, w, h, 15.5f, corners, RGB(0xC4C4C4));
     Stop body[] = { { 0, RGB(0x8A8A8A) }, { 0.12f, RGB(0x7C7C7C) }, { 0.6f, RGB(0x707070) }, { 1, RGB(0x666666) } };
-    fillShape(x, y + 2, w, h - 2, 21, corners, body, 4);
+    Stop blueBody[] = { { 0, RGB(0x3C8FB4) }, { 0.12f, RGB(0x2F82A8) }, { 0.6f, RGB(0x1E6E92) }, { 1, RGB(0x145F80) } };
+    fillShape(x, y + 2, w, h - 2, 21, corners, blue ? blueBody : body, 4);
     float keyW = glyph ? textWidth(key, 0.56f) + 4 : textWidth(key, 0.36f) + 11 + 5;
     float labelScale = fit(label, T_TAB, w - 6 - keyW - 14), labelW = textWidth(label, labelScale);
     float centre = corners & TOP_LEFT ? x + 6 + (w - 6) / 2 : x + (w - 6) / 2;
@@ -916,6 +917,13 @@ static bool homeCodeMatches(void)
     return ok;
 }
 
+enum { POP_NONE, POP_LUMA, POP_REAPPLY };
+static int popup;            // shown over the app; the Luma one first
+static bool reapplyPending;  // the installed patches are from an older version: Y (or the popup) reapplies
+
+// The Y tab: 1 update the app, 2 reapply the patches, 0 none.
+static int yTab(void) { return upd.state == UPD_AVAILABLE ? 1 : supported && reapplyPending ? 2 : 0; }
+
 static void drawBottom(int cursor)
 {
     C2D_DrawRectangle(0, 0, 0, 320, 240, RGB(0xF1E9A3), RGB(0xF1E9A3), RGB(0xF0E694), RGB(0xF0E694));
@@ -933,8 +941,12 @@ static void drawBottom(int cursor)
         textMid(L->names[i], ROW_X + 9, y, ROW_H, fit(L->names[i], T_ROW, ROW_W / 2 - 13), C_INK, 0);
         // The value in the right half: tap its left side to go back, its right side to go on.
         float vx = ROW_X + ROW_W / 2, vw = ROW_W / 2 - 6;
-        textMid("<", vx, y, ROW_H, T_ROW, C_MUTED, 0);
-        textMid(">", vx + vw, y, ROW_H, T_ROW, C_MUTED, C2D_AlignRight);
+        if (supported) {  // shaded halves: a tap on the left goes back, on the right goes on
+            fillRound(vx - 4, y + 2, vw / 2 + 4, ROW_H - 4, 6, ALL, RGB(0xF1EDE0));
+            fillRound(vx + vw / 2, y + 2, vw / 2 + 4, ROW_H - 4, 6, ALL, RGB(0xE9E4D2));
+            textMid("<", vx, y, ROW_H, T_ROW, C_MUTED, 0);
+            textMid(">", vx + vw, y, ROW_H, T_ROW, C_MUTED, C2D_AlignRight);
+        }
         const char *value = L->choices[i][values[i]];
         float scale = fit(value, T_ROW, vw - 2 * textWidth("<", T_ROW) - 8);
         textMid(value, vx + vw / 2, y, ROW_H, scale, values[i] && supported ? C_ACCENT : C_MUTED, C2D_AlignCenter);
@@ -953,8 +965,15 @@ static void drawBottom(int cursor)
     fillRound(296, thumbY - 1, 10, thumbH + 2, 5, ALL, RGB(0x9A916A));
     fillRound(297, thumbY, 8, thumbH, 4, ALL, RGB(0xFBF9F0));
 
-    drawTab(0, 126, TOP_RIGHT, L->quit, "START", false);
-    drawTab(170, 150, TOP_LEFT, supported ? L->save : L->removeTab, "\xEE\x80\x82", true);  // U+E002: the X button
+    int yt = yTab();
+    if (yt) {  // U+E003: the Y button; U+E002: the X button
+        drawTab(0, 100, TOP_RIGHT, L->quit, "START", false, false);
+        drawTab(104, 100, TOP_LEFT | TOP_RIGHT, yt == 1 ? L->updateTab : L->reapplyTab, "\xEE\x80\x83", true, true);
+        drawTab(208, 112, TOP_LEFT, supported ? L->save : L->removeTab, "\xEE\x80\x82", true, false);
+    } else {
+        drawTab(0, 126, TOP_RIGHT, L->quit, "START", false, false);
+        drawTab(170, 150, TOP_LEFT, supported ? L->save : L->removeTab, "\xEE\x80\x82", true, false);
+    }
 }
 
 // True only if Luma's config says so: no file or no key (old Luma, other firmware) stays quiet.
@@ -969,22 +988,30 @@ static bool gamePatchingOff(const char *path)
     return on == 0;
 }
 
-static bool patchingPopup;  // shown over the app until A or a tap
-
-static void drawPatchingPopup(void)
+static void drawPopup(const char *title, const char *body, const char *keys)
 {
     const float x = 17, y = 16, w = 366, h = 208;
     C2D_DrawRectSolid(0, 0, 0, 400, 240, RGBA(0x000000, 0x80));
     fillRound(x, y, w, h, 8, ALL, RGB(0xFEFCF4));
-    textMid(L->patchingOffTitle, 200, y + 8, 28, fit(L->patchingOffTitle, T_TAB, w - 24), C_WARN, C2D_AlignCenter);
+    textMid(title, 200, y + 8, 28, fit(title, T_TAB, w - 24), C_WARN, C2D_AlignCenter);
+    static const char *scaledFor;
     static float scale;
-    if (!scale) scale = fitWrapped(L->patchingOffBody, T_SMALL, w - 36, h - 74);
+    if (scaledFor != body) scale = fitWrapped(body, T_SMALL, w - 36, h - 74), scaledFor = body;
     C2D_Text t;
-    C2D_TextParse(&t, textBuf, L->patchingOffBody);
+    C2D_TextParse(&t, textBuf, body);
     C2D_TextOptimize(&t);
     C2D_DrawText(&t, C2D_WithColor | C2D_WordWrap, x + 18, y + 42, 0, scale * TEXT_BOOST, scale * TEXT_BOOST,
                  C_INK, w - 36);
-    textMid("\xEE\x80\x80: OK", 200, y + h - 30, 24, T_SMALL, C_ACCENT, C2D_AlignCenter);  // U+E000: the A button
+    textMid(keys, 200, y + h - 30, 24, fit(keys, T_SMALL, w - 24), C_ACCENT, C2D_AlignCenter);
+}
+
+static void drawCurrentPopup(void)
+{
+    static char keys[96];
+    if (popup == POP_LUMA) drawPopup(L->patchingOffTitle, L->patchingOffBody, "\xEE\x80\x80: OK");  // U+E000: A
+    // U+E000 and U+E001: the A and B buttons.
+    else snprintf(keys, sizeof keys, "\xEE\x80\x80: %s    \xEE\x80\x81: %s", L->reapplyTab, L->later),
+         drawPopup(L->reapplyTitle, L->reapplyBody, keys);
 }
 
 static void draw(C3D_RenderTarget *top, C3D_RenderTarget *bottom, int cursor, const char *status, u32 statusColor)
@@ -994,11 +1021,11 @@ static void draw(C3D_RenderTarget *top, C3D_RenderTarget *bottom, int cursor, co
     C2D_TargetClear(top, RGB(0xF2EBB2));
     C2D_SceneBegin(top);
     drawTop(cursor, status, statusColor);
-    if (patchingPopup) drawPatchingPopup();
+    if (popup) drawCurrentPopup();
     C2D_TargetClear(bottom, RGB(0xF1E9A3));
     C2D_SceneBegin(bottom);
     drawBottom(cursor);
-    if (patchingPopup) C2D_DrawRectSolid(0, 0, 0, 320, 240, RGBA(0x000000, 0x80));
+    if (popup) C2D_DrawRectSolid(0, 0, 0, 320, 240, RGBA(0x000000, 0x80));
     C3D_FrameEnd(0);
 }
 
@@ -1093,7 +1120,8 @@ int main(int argc, char **argv)
     bool anyOn = false;
     for (int i = 0; i < NUM_OPTIONS; i++) anyOn |= values[i] != 0;
     if (supported && anyOn && installedHash != patchHash) { status = L->patchesChanged; statusColor = C_WARN; }
-    patchingPopup = supported && gamePatchingOff("sdmc:/luma/config.ini");
+    reapplyPending = supported && anyOn && installedHash != patchHash;
+    popup = supported && gamePatchingOff("sdmc:/luma/config.ini") ? POP_LUMA : reapplyPending ? POP_REAPPLY : POP_NONE;
     static char updateMsg[128];
     bool updateShown = false;
     topTarget = top, bottomTarget = bottom;
@@ -1110,12 +1138,16 @@ int main(int argc, char **argv)
         }
         hidScanInput();
         u32 k = hidKeysDown(), held = hidKeysHeld(), up = hidKeysUp();
-        if (patchingPopup) {  // a tap closes on release, so it can't press what's underneath
-            if ((k & KEY_A) || (up & KEY_TOUCH)) patchingPopup = false;
-            draw(top, bottom, cursor, status, statusColor);
-            continue;
+        bool reapplyNow = false;
+        if (popup) {  // a tap closes on release, so it can't press what's underneath
+            bool a = k & KEY_A, tap = up & KEY_TOUCH;
+            if (popup == POP_LUMA && (a || tap)) popup = reapplyPending ? POP_REAPPLY : POP_NONE;
+            else if (popup == POP_REAPPLY && (a || tap || (k & KEY_B))) popup = POP_NONE, reapplyNow = a;
+            if (!reapplyNow) { draw(top, bottom, cursor, status, statusColor); continue; }
+            k = up = 0;  // the A that answered the popup does nothing else
         }
-        bool save = k & KEY_X, quit = k & KEY_START;
+        int ytab = yTab();
+        bool save = (k & KEY_X) || reapplyNow, quit = k & KEY_START, yPress = k & KEY_Y;
         int step = (k & (KEY_RIGHT | KEY_A)) ? 1 : (k & KEY_LEFT) ? -1 : 0;
         touchPosition t;
         hidTouchRead(&t);
@@ -1128,7 +1160,11 @@ int main(int argc, char **argv)
         }
         if ((up & KEY_TOUCH) && !dragging) {
             t = last;
-            if (t.py >= 209) {
+            if (t.py >= 209 && ytab) {  // three tabs: Quit, Y, Save
+                quit |= t.px < 100;
+                yPress |= t.px >= 104 && t.px < 204;
+                save |= t.px >= 208;
+            } else if (t.py >= 209) {
                 quit |= t.px < 126;
                 save = t.px >= 170;
             } else if (t.py > listTop + 4 && t.py < LIST_BOTTOM - 4) {
@@ -1148,7 +1184,8 @@ int main(int argc, char **argv)
             quitArmed = false;
             showUnsaved(&status, &statusColor);
         }
-        if ((k & KEY_Y) && upd.state == UPD_AVAILABLE) {
+        if (yPress && ytab == 2) save = true;  // reapply: the same as saving
+        if (yPress && ytab == 1) {
             drawCursor = cursor;
             const char *path = !upd.cia && argc > 0 && !strncmp(argv[0], "sdmc:", 5) ? argv[0] : "sdmc:/3ds/menu-tweaks.3dsx";
             showDownload(0);
@@ -1193,7 +1230,7 @@ int main(int argc, char **argv)
                 break;
             } else {
                 status = L->restartYourself; statusColor = C_OK;
-                dirty = false;
+                dirty = false, reapplyPending = false;
                 memcpy(saved, values, sizeof saved);
             }
         }
