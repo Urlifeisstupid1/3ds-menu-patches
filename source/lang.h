@@ -13,6 +13,7 @@ typedef struct {
     const char *regions[7], *unknownRegion;  // CFG_REGION_JPN .. CFG_REGION_TWN
     const char *updateFound, *updating, *updateFailed, *updatedRestart, *updatedAgain, *patchesChanged;
     const char *quitAgain, *removeTab, *removed;
+    const char *patchingOffTitle, *patchingOffBody;  // Luma's option name stays English: its menu is
 } Lang;
 
 static const Lang english = {
@@ -66,6 +67,8 @@ static const Lang english = {
     "Not saved. Press START again to quit.",
     "Remove patches",
     "Patches removed. Restart the 3DS.",
+    "Game patching is off",
+    "Menu Tweaks needs Luma's \"Enable game patching\". Turn the 3DS off, hold SELECT and turn it on. In the Luma menu, select \"Enable game patching\" with A, then press START to save.",
 };
 
 static const Lang french = {
@@ -119,6 +122,8 @@ static const Lang french = {
     "Non enregistré. Appuyez à nouveau sur START pour quitter.",
     "Retirer les patchs",
     "Patchs retirés. Redémarrez la 3DS.",
+    "Le patch des jeux est désactivé",
+    "Menu Tweaks a besoin de l'option \"Enable game patching\" de Luma. Éteignez la 3DS, puis rallumez-la en maintenant SELECT. Dans le menu Luma, cochez \"Enable game patching\" avec A, puis appuyez sur START pour enregistrer.",
 };
 
 static const Lang german = {
@@ -172,6 +177,8 @@ static const Lang german = {
     "Nicht gespeichert. Zum Beenden erneut START drücken.",
     "Patches entfernen",
     "Patches entfernt. 3DS neu starten.",
+    "Spiel-Patching ist aus",
+    "Menu Tweaks braucht Lumas Option \"Enable game patching\". Schalte den 3DS aus, halte SELECT und schalte ihn ein. Wähle im Luma-Menü \"Enable game patching\" mit A aus und drücke dann START zum Speichern.",
 };
 
 static const Lang italian = {
@@ -225,6 +232,8 @@ static const Lang italian = {
     "Non salvato. Premi di nuovo START per uscire.",
     "Rimuovi le patch",
     "Patch rimosse. Riavvia il 3DS.",
+    "Il patching dei giochi è disattivato",
+    "Menu Tweaks richiede l'opzione \"Enable game patching\" di Luma. Spegni il 3DS, tieni premuto SELECT e riaccendilo. Nel menu di Luma, seleziona \"Enable game patching\" con A, poi premi START per salvare.",
 };
 
 static const Lang spanish = {
@@ -278,6 +287,8 @@ static const Lang spanish = {
     "Sin guardar. Pulsa START otra vez para salir.",
     "Quitar parches",
     "Parches quitados. Reinicia la 3DS.",
+    "El parcheo de juegos está desactivado",
+    "Menu Tweaks necesita la opción \"Enable game patching\" de Luma. Apaga la 3DS, mantén pulsado SELECT y enciéndela. En el menú de Luma, marca \"Enable game patching\" con A y pulsa START para guardar.",
 };
 
 static const Lang dutch = {
@@ -331,6 +342,8 @@ static const Lang dutch = {
     "Niet opgeslagen. Druk nogmaals op START om af te sluiten.",
     "Patches verwijderen",
     "Patches verwijderd. Herstart de 3DS.",
+    "Game patching staat uit",
+    "Menu Tweaks heeft Luma's \"Enable game patching\" nodig. Zet de 3DS uit, houd SELECT ingedrukt en zet hem aan. Selecteer in het Luma-menu \"Enable game patching\" met A en druk op START om op te slaan.",
 };
 
 static const Lang portuguese = {
@@ -384,6 +397,8 @@ static const Lang portuguese = {
     "Não guardado. Prime START outra vez para sair.",
     "Remover patches",
     "Patches removidos. Reinicia a 3DS.",
+    "O patching de jogos está desativado",
+    "O Menu Tweaks precisa da opção \"Enable game patching\" do Luma. Desliga a 3DS, mantém SELECT premido e liga-a. No menu do Luma, seleciona \"Enable game patching\" com A e prime START para guardar.",
 };
 
 static const Lang russian = {
@@ -437,6 +452,8 @@ static const Lang russian = {
     "Не сохранено. Нажмите START ещё раз, чтобы выйти.",
     "Удалить патчи",
     "Патчи удалены. Перезапустите 3DS.",
+    "Патчи для игр отключены",
+    "Menu Tweaks нужна опция Luma \"Enable game patching\". Выключите 3DS, удерживайте SELECT и включите её. В меню Luma отметьте \"Enable game patching\" кнопкой A и нажмите START, чтобы сохранить.",
 };
 
 // By CFG_LANGUAGE_*: the EU HOME Menu's languages; others get English.

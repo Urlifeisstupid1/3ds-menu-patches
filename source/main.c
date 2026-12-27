@@ -931,6 +931,36 @@ static void drawBottom(int cursor)
     drawTab(170, 150, TOP_LEFT, supported ? L->save : L->removeTab, "\xEE\x80\x82", true);  // U+E002: the X button
 }
 
+// True only if Luma's config says so: no file or no key (old Luma, other firmware) stays quiet.
+static bool gamePatchingOff(const char *path)
+{
+    FILE *f = fopen(path, "r");
+    if (!f) return false;
+    char line[256];
+    int on = -1;
+    while (fgets(line, sizeof line, f)) sscanf(line, " enable_game_patching = %d", &on);
+    fclose(f);
+    return on == 0;
+}
+
+static bool patchingPopup;  // shown over the app until A or a tap
+
+static void drawPatchingPopup(void)
+{
+    const float x = 17, y = 16, w = 366, h = 208;
+    C2D_DrawRectSolid(0, 0, 0, 400, 240, RGBA(0x000000, 0x80));
+    fillRound(x, y, w, h, 8, ALL, RGB(0xFEFCF4));
+    textMid(L->patchingOffTitle, 200, y + 8, 28, fit(L->patchingOffTitle, T_TAB, w - 24), C_WARN, C2D_AlignCenter);
+    static float scale;
+    if (!scale) scale = fitWrapped(L->patchingOffBody, T_SMALL, w - 36, h - 74);
+    C2D_Text t;
+    C2D_TextParse(&t, textBuf, L->patchingOffBody);
+    C2D_TextOptimize(&t);
+    C2D_DrawText(&t, C2D_WithColor | C2D_WordWrap, x + 18, y + 42, 0, scale * TEXT_BOOST, scale * TEXT_BOOST,
+                 C_INK, w - 36);
+    textMid("\xEE\x80\x80: OK", 200, y + h - 30, 24, T_SMALL, C_ACCENT, C2D_AlignCenter);  // U+E000: the A button
+}
+
 static void draw(C3D_RenderTarget *top, C3D_RenderTarget *bottom, int cursor, const char *status, u32 statusColor)
 {
     C2D_TextBufClear(textBuf);
@@ -938,9 +968,11 @@ static void draw(C3D_RenderTarget *top, C3D_RenderTarget *bottom, int cursor, co
     C2D_TargetClear(top, RGB(0xF2EBB2));
     C2D_SceneBegin(top);
     drawTop(cursor, status, statusColor);
+    if (patchingPopup) drawPatchingPopup();
     C2D_TargetClear(bottom, RGB(0xF1E9A3));
     C2D_SceneBegin(bottom);
     drawBottom(cursor);
+    if (patchingPopup) C2D_DrawRectSolid(0, 0, 0, 320, 240, RGBA(0x000000, 0x80));
     C3D_FrameEnd(0);
 }
 
@@ -1035,6 +1067,7 @@ int main(int argc, char **argv)
     bool anyOn = false;
     for (int i = 0; i < NUM_OPTIONS; i++) anyOn |= values[i] != 0;
     if (supported && anyOn && installedHash != patchHash) { status = L->patchesChanged; statusColor = C_WARN; }
+    patchingPopup = supported && gamePatchingOff("sdmc:/luma/config.ini");
     static char updateMsg[128];
     bool updateShown = false;
     topTarget = top, bottomTarget = bottom;
@@ -1051,6 +1084,11 @@ int main(int argc, char **argv)
         }
         hidScanInput();
         u32 k = hidKeysDown(), held = hidKeysHeld(), up = hidKeysUp();
+        if (patchingPopup) {  // a tap closes on release, so it can't press what's underneath
+            if ((k & KEY_A) || (up & KEY_TOUCH)) patchingPopup = false;
+            draw(top, bottom, cursor, status, statusColor);
+            continue;
+        }
         bool save = k & KEY_X, quit = k & KEY_START;
         int step = (k & (KEY_RIGHT | KEY_A)) ? 1 : (k & KEY_LEFT) ? -1 : 0;
         touchPosition t;
