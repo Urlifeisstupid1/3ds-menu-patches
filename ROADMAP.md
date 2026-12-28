@@ -1,8 +1,9 @@
 # Menu Tweaks roadmap
 
-Planned tweaks and what is known about each. Everything here is for the **EU HOME Menu 11.17**
-(`0004003000009802`). Offsets are offsets into the decrypted `.code`, which is also what `code.ips`
-patches use (load address = offset + `0x100000`).
+Planned tweaks and what is known about each. Offsets are for the **EU HOME Menu 11.17**
+(`0004003000009802`), into the decrypted `.code`, which is also what `code.ips` patches use
+(load address = offset + `0x100000`). The US HOME Menu 11.17 (`0004003000008F02`) has the same code at
+other offsets: `patches/gen_patches.py` keeps both regions' addresses.
 
 ## Done (v0.1.x)
 
@@ -21,15 +22,43 @@ patches use (load address = offset + `0x100000`).
 - [x] Steps/coins (section 3): Alternate, Steps only, Coins only, Hidden; swap every 6/12/24 s
 - [x] am/pm (section 5): Clock "12-hour am/pm" shows `11:29pm`
 
-## Files needed from an EU console
+## Done (v0.3)
+
+- [x] New look: citro2d UI in the style of the console's system software
+- [x] Live status bar preview (time, Wi-Fi, battery, steps and coins)
+- [x] HOME Menu files read from the console, not shipped with the app
+- [x] Shows the console's region; says when it isn't supported
+
+## Done (v0.4)
+
+- [x] US HOME Menu (untested on a US console)
+- [x] Low battery: the last bar is red at 5% or less
+- [x] Clock colon: blinks or always on
+- [x] Battery % updates every second
+- [x] 8 languages, in-app updates, reapply popup after an update, warning when Luma's game patching is off
+- [x] Preview with the console's real network, StreetPass, steps and battery icons
+- [x] New icon and spinning 3D banner
+
+## Next
+
+- [ ] Test US support on a US console (start with Low battery: Red)
+- [ ] Japanese HOME Menu (see README: Help wanted)
+- [ ] Status bar icons (section 4)
+- [ ] Top buttons research (section 6)
+- [ ] Steps and coins both at once, when the date is hidden (section 3)
+- [ ] System Settings button (section 7)
+
+## Files needed from a console
 
 Most tweaks below edit the HOME Menu's romfs, so they need the original files (GodMode9 → mount the
 HOME Menu `.app` → `romfs`):
 
-- [x] Decrypted HOME Menu `.app` (has `hud_LZ.bin`, `message_hud/*/hud_msbt_LZ.bin` and everything else)
+- [x] Decrypted EU HOME Menu `.app` (has `hud_LZ.bin`, `message_hud/*/hud_msbt_LZ.bin` and everything else)
+- [x] Decrypted US HOME Menu `.app`
+- [ ] Decrypted Japanese HOME Menu `.app`
 - [ ] System Settings `.app` (for section 7)
 
-## 0. App rework: build the patch on the 3DS
+## 0. App rework: build the patch on the 3DS (done)
 
 **Why:** the app currently ships a prebuilt patch for each of the 7 on/off combinations. With the
 options below (date styles, 5 steps/coins modes, icon sets, ...) that becomes hundreds of combinations.
@@ -45,7 +74,7 @@ options below (date styles, 5 steps/coins modes, icon sets, ...) that becomes hu
   whole copies.
 - Keep `patches/check_patches.py` in the loop: every record still has to be checked against a dump.
 
-## 1. Gap between date and clock
+## 1. Gap between date and clock (done)
 
 **Now:** `13/12 (Sun)23:29  90%`: the date runs into the clock.
 **How:** move the date text box (`T_Date_00`) or the clock boxes (`T_TimeL_00` / `T_TimeR_00`) in the
@@ -55,7 +84,7 @@ with the EU original. Its date box ends at x=76, where the hours box starts, and
 (digits are 10 px), so there is no gap. The clock can't move far right: `29  90%` / `29 100%` (59 / 63 px;
 the `%` glyph is 19 px) must end by x=168, where the battery icon starts.
 
-## 2. Date style
+## 2. Date style (done)
 
 Options: `13/12 (Sun)` (default), `13/12`, `Sun 13/12`, `Sun`, no date.
 **How:** the date is built by the formatter at `0x13B0FC` from the message `lau_date` (format
@@ -63,7 +92,7 @@ Options: `13/12 (Sun)` (default), `13/12`, `Sun 13/12`, `Sun`, no date.
 `hud_msbt_LZ.bin` changes the date. "No date" can instead skip the `T_Date_00` update in code (`0xEF470`).
 **Needs:** `hud_msbt_LZ.bin` for each language. **Difficulty:** easy.
 
-## 3. Steps / Play Coins
+## 3. Steps / Play Coins (done, except both at once)
 
 Options: alternate (default), steps only, coins only, both at once (`1234 · 10`), hidden. Plus the
 alternating speed. **Done except "both at once"**: there's no room for a 5-digit step count plus coins
@@ -98,7 +127,7 @@ commit `d3af8bf`.
 **Plan:** decode the textures, make a few icon sets, let the app pick one.
 **Needs:** original `hud_LZ.bin`, texture tools. **Difficulty:** medium (mostly art).
 
-## 5. AM/PM
+## 5. AM/PM (done)
 
 `11:29 PM` instead of `11:29`.
 **How:** the formatter already has `%t` (AM/PM, chosen by hour < 12). The status bar font
@@ -162,10 +191,6 @@ way as the HOME Menu (`code.ips` + romfs).
 
 ## Suggested order
 
-1. App rework (0), because every tweak below depends on it
-2. Gap (1) and date style (2), once the original files are dumped
-3. Steps/coins options (3)
-4. ~~AM/PM and no leading zero (5)~~ done
-5. Status bar icons (4)
-6. Top buttons research, then icons (6.1) and remapping (6.3)
-7. System Settings button (7), after the top-button launch code is understood
+1. Status bar icons (4)
+2. Top buttons research, then icons (6.1) and remapping (6.3)
+3. System Settings button (7), after the top-button launch code is understood
