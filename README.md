@@ -1,5 +1,7 @@
 # Menu Tweaks
 
+![Menu Tweaks: three example status bars, rendered by the app's preview from HOME Menu files](meta/promo.png)
+
 > **Europe and US only.** Menu Tweaks works on **European (EUR) and US (USA) 3DS consoles** running system
 > version **11.17**. **US support is untested on hardware.** It won't change anything on Japanese or other
 > consoles; for Japanese, see
