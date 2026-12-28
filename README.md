@@ -113,17 +113,17 @@ Needs [armips](https://github.com/Kingcom/armips) on PATH, Python 3, and devkitA
 ## Help wanted: Japanese version
 
 The patches modify the HOME Menu's code at exact locations, and those locations are different in each
-region's HOME Menu. To make a Japanese version I need the **decrypted HOME Menu**
-from a Japanese console on system version **11.17**. With GodMode9:
+region's HOME Menu. To make a Japanese version I need the **whole HOME Menu**, decrypted, from a
+Japanese console on system version **11.17**. Please send the whole file, not files taken out of it
+(such as `.code` or `hud_LZ.bin` alone): I need all of it. With GodMode9:
 
 1. Hold **START** while powering on to open GodMode9.
 2. Go to `[1:] SYSNAND CTRNAND` → `title` → `00040030` → `00008202` → `content`.
 3. Press A on the `.app` file (the biggest, if there are several), then **NCCH image options…** →
    **Decrypt file (0:/gm9/out)**.
-4. Power off, put the SD card in your PC, and send me the decrypted `.app` from `gm9/out/`.
+4. Power off, put the SD card in your PC, and send me the decrypted `.app` from `gm9/out/` (about 3–4 MB).
 
-That one file is all I need: it holds the HOME Menu's code, exheader and status bar files. Your system
-version is shown at the bottom right of System Settings (for example `11.17.0-50E`).
+Your system version is shown at the bottom right of System Settings (for example `11.17.0-50E`).
 
 There is also a [guide for dumping the HOME Menu](https://3ds.codeberg.page/homemenu/).
 
