@@ -42,6 +42,9 @@ Planned tweaks (status bar icons, top buttons) and research notes are in [ROADMA
 
 **Install it** in one of two ways:
 - **CIA (recommended):** install `menu-tweaks.cia` with FBI. Menu Tweaks then has its own icon on the HOME Menu.
+  Or in FBI, choose **Remote Install** > **Scan QR Code** and scan this; it always installs the latest release:
+
+  ![QR code for the latest menu-tweaks.cia](meta/qr.png)
 - **3DSX:** copy `menu-tweaks.3dsx` to `sd:/3ds/` and open it from the Homebrew Launcher.
 
 Then:
