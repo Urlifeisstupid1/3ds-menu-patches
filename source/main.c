@@ -288,6 +288,20 @@ static bool installMessages(bool install)
     return ok;
 }
 
+// Written next to our patches, so files without it came from another HOME Menu mod.
+#define MARKER "/menu-tweaks.txt"
+
+// Patch files in the HOME Menu's folder that Menu Tweaks didn't write: saving would replace them.
+// Before 0.4 there was no marker, so an existing settings file means the files are ours.
+static bool otherMods(void)
+{
+    struct stat st;
+    static const char *files[] = { "/code.ips", "/exheader.bin", "/romfs/hud_LZ.bin", "/romfs/font/Hud_JP.bcfnt" };
+    if (stat(titlePath(MARKER), &st) == 0 || stat(CFG_PATH, &st) == 0) return false;
+    for (int i = 0; i < 4; i++) if (stat(titlePath(files[i]), &st) == 0) return true;
+    return false;
+}
+
 // Only our own files are removed; anything else in the folder is left alone.
 static void removePatches(void)
 {
@@ -295,6 +309,7 @@ static void removePatches(void)
     remove(titlePath("/exheader.bin"));
     remove(titlePath("/romfs/hud_LZ.bin"));
     remove(titlePath("/romfs/font/Hud_JP.bcfnt"));
+    remove(titlePath(MARKER));
     installMessages(false);
 }
 
@@ -315,6 +330,7 @@ static bool install(void)
     }
     // Half a patch can crash the HOME Menu at boot (a cut-off code.ips jumps into code that isn't there).
     if (!ok) removePatches();
+    else writeFile(titlePath(MARKER), (const uint8_t *)"Written by Menu Tweaks\n", 23);
     return saveConfig(ok ? patchHash : 0) && ok;  // hash 0: ask to reapply next start
 }
 
@@ -917,7 +933,7 @@ static bool homeCodeMatches(void)
     return ok;
 }
 
-enum { POP_NONE, POP_LUMA, POP_REAPPLY };
+enum { POP_NONE, POP_LUMA, POP_REAPPLY, POP_OTHERMODS };
 static int popup;            // shown over the app; the Luma one first
 static bool reapplyPending;  // the installed patches are from an older version: Y (or the popup) reapplies
 
@@ -1010,8 +1026,11 @@ static void drawCurrentPopup(void)
     static char keys[96];
     if (popup == POP_LUMA) drawPopup(L->patchingOffTitle, L->patchingOffBody, "\xEE\x80\x80: OK");  // U+E000: A
     // U+E000 and U+E001: the A and B buttons.
-    else snprintf(keys, sizeof keys, "\xEE\x80\x80: %s    \xEE\x80\x81: %s", L->reapplyTab, L->later),
-         drawPopup(L->reapplyTitle, L->reapplyBody, keys);
+    else if (popup == POP_REAPPLY)
+        snprintf(keys, sizeof keys, "\xEE\x80\x80: %s    \xEE\x80\x81: %s", L->reapplyTab, L->later),
+        drawPopup(L->reapplyTitle, L->reapplyBody, keys);
+    else snprintf(keys, sizeof keys, "\xEE\x80\x80: %s    \xEE\x80\x81: %s", L->saveAnyway, L->cancel),
+         drawPopup(L->otherModsTitle, L->otherModsBody, keys);
 }
 
 static void draw(C3D_RenderTarget *top, C3D_RenderTarget *bottom, int cursor, const char *status, u32 statusColor)
@@ -1142,7 +1161,7 @@ int main(int argc, char **argv)
         if (popup) {  // a tap closes on release, so it can't press what's underneath
             bool a = k & KEY_A, tap = up & KEY_TOUCH;
             if (popup == POP_LUMA && (a || tap)) popup = reapplyPending ? POP_REAPPLY : POP_NONE;
-            else if (popup == POP_REAPPLY && (a || tap || (k & KEY_B))) popup = POP_NONE, reapplyNow = a;
+            else if (popup != POP_LUMA && (a || tap || (k & KEY_B))) popup = POP_NONE, reapplyNow = a;
             if (!reapplyNow) { draw(top, bottom, cursor, status, statusColor); continue; }
             k = up = 0;  // the A that answered the popup does nothing else
         }
@@ -1210,6 +1229,8 @@ int main(int argc, char **argv)
             if (dirty) showUnsaved(&status, &statusColor);
             else if (status == L->notSaved || status == L->ampmDate) status = "", statusColor = C_MUTED;
         }
+        // Another mod's files would be replaced (or removed): ask first. A confirmed popup sets reapplyNow.
+        if (save && !reapplyNow && !(supported && ampmClash()) && otherMods()) { popup = POP_OTHERMODS; save = false; }
         if (save && !supported) {
             // An earlier install stays on the SD card, so let it be removed. The choices are kept.
             removePatches();
